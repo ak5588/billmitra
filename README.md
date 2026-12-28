@@ -1,31 +1,126 @@
-## Run Locally
+# BillMitra – Simplifying Billing for Every Business
 
-**Prerequisites:**  Node.js
+Full-stack invoice generator built with **React + TypeScript + Vite** (`client/`) and **Express + TypeScript + MongoDB** (`server/`).
 
+## Major Features (Current State)
+- **BillMitra V2 Phase 1 Auth Foundation:** HttpOnly cookie-based JWT sessions (`/api/v2/auth/*`), DB-backed role/status/revocation (`authVersion`), disabled public signup, CSRF/Origin guards, Helmet, and auth rate limiting
+- **Legacy V1 Invoice Module (preserved, gated pending Phase 2 business provisioning):** Invoice creator with 5 templates, dynamic line items, logo/e-signature upload, PDF export, and `mailto:` email handoff
+- Light/dark theme toggle and responsive desktop/mobile layouts
+- Interactive local CLI scripts (`bootstrap:admin`, `list-users`, `reset-password`) with 15-character minimum password policy
 
-1. Install dependencies:
-   `npm install`
-2. Run the app:
-   `npm run dev`
+## Technology Stack
+- **Client (`client/`):** React 19, TypeScript (`strict`), Vite 6, `html2canvas`, Tailwind CSS (CDN), jsPDF (CDN)
+- **Server (`server/`):** Express 4, TypeScript (`strict`), Mongoose 7 / MongoDB, `bcryptjs`, `jsonwebtoken`, Puppeteer
+- **Root orchestration:** npm scripts + `concurrently`
 
-## Backend (Express + MongoDB)
+## Project Structure
 
-The project now includes a backend in the `server` folder that provides authentication and invoice persistence using MongoDB.
-
-Quick start (from workspace root):
-
-```powershell
-cd server
-npm install
-copy .env.example .env
-# Edit .env to set a strong JWT_SECRET if desired
-npm run dev
+```text
+Billmitra/
+├── client/                  # React + TypeScript + Vite frontend
+│   ├── src/
+│   │   ├── constants/       # Storage keys & invoice template definitions
+│   │   ├── features/
+│   │   │   ├── auth/        # Login, useAuth, authService
+│   │   │   └── invoices/    # Form, Preview, SavedInvoices, TemplateSelector, EmailModal, hooks, services, utils
+│   │   ├── hooks/           # Shared useLocalStorage hook
+│   │   ├── layouts/         # Responsive Header
+│   │   ├── services/        # Centralized fetch API client
+│   │   ├── types/           # Shared TypeScript interfaces
+│   │   ├── App.tsx
+│   │   ├── main.tsx
+│   │   └── vite-env.d.ts
+│   ├── .env.example
+│   ├── index.html
+│   ├── metadata.json
+│   ├── package.json
+│   ├── tsconfig.json
+│   └── vite.config.ts
+├── server/                  # Express + TypeScript + MongoDB backend
+│   ├── src/
+│   │   ├── config/          # Environment validation & MongoDB connection
+│   │   ├── controllers/     # Thin HTTP handlers
+│   │   ├── middlewares/     # JWT auth & centralized error handler
+│   │   ├── models/          # Mongoose User & Invoice schemas
+│   │   ├── routes/          # Express route definitions
+│   │   ├── scripts/         # Local CLI recovery scripts
+│   │   ├── services/        # Business logic & DB operations
+│   │   ├── utils/           # HttpError, invoice helpers, Puppeteer PDF generator
+│   │   ├── validators/      # Input & ObjectId validation
+│   │   ├── app.ts           # Express app factory
+│   │   └── server.ts        # DB connection & HTTP server bootstrap
+│   ├── uploads/             # Generated invoice PDFs (gitignored)
+│   ├── .env.example
+│   ├── nodemon.json
+│   ├── package.json
+│   ├── README.md
+│   └── tsconfig.json
+├── docs/                    # Comprehensive project documentation
+├── .gitignore
+├── package.json
+├── package-lock.json
+└── README.md
 ```
 
-Default backend values (in `server/.env.example`):
-- `MONGO_URI` = `mongodb://localhost:27017/billmitra`
-- `JWT_SECRET` = change this to a strong secret
-- `PORT` = `5000`
-- `CLIENT_URL` = `http://localhost:3000`
+## Quick Start
 
-API endpoints are documented in `server/README.md`.
+### 1. Install Dependencies
+```powershell
+npm run install:all
+```
+
+### 2. Configure Environment Variables
+- **Client:** copy `client/.env.example` to `client/.env.local` and set `VITE_API_URL` (default: `http://localhost:5000`).
+- **Server:** copy `server/.env.example` to `server/.env` and configure `MONGO_URI`, `JWT_SECRET`, `PORT`, and `CLIENT_URL`.
+
+> Never commit private `.env` or `.env.local` files containing real credentials.
+
+### 3. Start MongoDB & Run Development Servers
+Make sure MongoDB is running, then from the project root:
+```powershell
+npm run dev
+```
+- Client: `http://localhost:3000`
+- Server: `http://localhost:5000`
+
+Individual commands:
+```powershell
+npm run dev:client
+npm run dev:server
+```
+
+## Build & Typecheck Commands
+```powershell
+npm run typecheck          # Type-check client and server
+npm run typecheck:client
+npm run typecheck:server
+
+npm run build              # Production build for client and server
+npm run build:client
+npm run build:server
+```
+
+## Super Admin Bootstrap & Account Recovery Scripts
+Run interactively from `server/` (passwords are hidden and never passed as CLI arguments; minimum 15 characters, max 72 UTF-8 bytes):
+```powershell
+cd server
+npm run bootstrap:admin   # Create the single Super Admin account
+npm run list-users        # List account emails
+npm run reset-password    # Interactively reset password & revoke all sessions
+```
+
+## Automated Tests
+```powershell
+npm --prefix server test  # Runs node:test + Supertest against an isolated local test DB
+```
+
+## Documentation
+- [Project Overview](docs/PROJECT_OVERVIEW.md)
+- [Architecture](docs/ARCHITECTURE.md)
+- [Database Schema](docs/DATABASE_SCHEMA.md)
+- [API Reference](docs/API_REFERENCE.md)
+- [Feature Documentation](docs/FEATURE_DOCUMENTATION.md)
+- [Business Logic](docs/BUSINESS_LOGIC.md)
+- [Development Setup](docs/DEVELOPMENT_SETUP.md)
+- [Restructuring Report](docs/RESTRUCTURING_REPORT.md)
+- [AI Project Context](docs/AI_PROJECT_CONTEXT.md)

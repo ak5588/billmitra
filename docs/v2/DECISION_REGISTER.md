@@ -1,0 +1,73 @@
+# Decision register
+**C = confirmed product requirement; P = proposed engineering default, requires review before affected implementation; O = unresolved decision.** No approval may be inferred from the presence of this file. All P/O entries begin unapproved. Phase 0 is documentation and audit only.
+
+## Confirmed
+| ID | Decision |
+|---|---|
+| C01 | BillMitra V2: simple invoices, quotations, challans for small businesses. |
+| C02 | Only Super Admin creates accounts; single owner account per business. |
+| C03 | Master catalog of products/services/job work, not stock tracking. Reusable customer/client master. |
+| C04 | GST and non-GST invoices. |
+| C05 | Admin assigns fixed template, not owner-selected; admin manages company details and controls profile visibility. |
+| C06 | Free manual/native WhatsApp sharing initially. |
+| C07 | No payment tracking; document generation only. |
+| C08 | No generated PDFs stored persistently. Generate past documents on demand. |
+| C09 | Easy print, PDF download, WhatsApp and email actions; dedicated document view and document history; business dashboard. |
+| C10 | Desktop and mobile responsive views; keyboard friendly. |
+| C11 | Continue client/ and server/ structure, React/Vite/TS, Node/Express/TS and MongoDB; no unnecessary rewrite. |
+| C12 | Free-hosting-first while developing/piloting for approximately 2–3 clients; later VPS once validated. Use own trinetraweblab.in subdomain. |
+| C13 | Development first; persist planning docs and proceed phase by phase only after instruction. |
+
+## Proposed design decisions to review (recommended defaults)
+| ID | Proposal | Gate |
+|---|---|---|
+| P01 | Modular monolith; one shared app/API/DB; tenant-scope by businessId and one unique owner relationship. | **Approved for Phase 1** (business link lands Phase 2) |
+| P02 | Add separate V2 documents collection; preserve legacy invoices read-only until controlled migration; never recalculate legacy totals. | Phase 0/5 |
+| P03 | New V2 /api/v2 routes; keep safe legacy routes during transition, retire public signup and URL tokens. No API drift without compatibility plan. | **Approved & implemented (Phase 1)** |
+| P04 | Authenticated session via secure HttpOnly cookie with server-checked role, account and authVersion (JWT), CSRF protection; no URL tokens. | **Approved & implemented (Phase 1)** |
+| P05 | Versioned admin-maintained templates (known renderer keys/config; not arbitrary executable code), immutable branding asset versions and snapshot on issuance. | Phase 5/6 |
+| P06 | Draft may edit; issuance is explicit/idempotent; finalized document immutable, correction/cancel workflow not destructive. Draft has no issued number. | Phase 5 |
+| P07 | Server atomic per-business/per-type sequence, financial-year format optionally configurable; date/number rules approved before implementation. | Phase 5 |
+| P08 | Decimal arithmetic with exact minor-unit totals, single tested calculation contract, item-level tax class/rate and inclusive/exclusive tax; validate GST compliance independently. | Phase 5 |
+| P09 | PDF engine benchmark; preferably structured output with readable text, consistent preview/print/download, no permanent files; keep current renderer until replacement tests pass. | Phase 5/6 |
+| P10 | Optional bounded HTTP email adapter; free-tier only when approved; native/manual fallback. Browser print dialog; no QZ Tray initially. | Phase 10 |
+| P11 | Add URL router, responsive shell, local bundled styling/fonts, reusable form/search/dialog primitives; keep native state unless real complexity justifies library. | Phase 3 |
+| P12 | Searchable paginated history, duplicate and optional quote/challan-to-invoice conversion that copies data and does not claim payment. | Phase 8/9 |
+| P13 | Suggested domains billmitra.trinetraweblab.in and api.billmitra.trinetraweblab.in; /admin in same SPA; external health monitoring only where provider policy permits. | Deployment |
+| P14 | Admin activity records for provisioning, visibility, assignment, reset and suspension only; no secret values or unrestricted financial access. | Phase 2 |
+| P15 | Versioned compressed image assets persisted once in MongoDB initially, or storage-neutral adapter if needed. No external URL fetch in renderer. | Phase 2/6 |
+| P16 | Admin can recover/reset owner password through authenticated flow with temporary password/forced change; no plaintext storage or public reset initially. | Phase 1/2 |
+| P17 | For V2 hard-delete drafts only, archive master records, preserve issued documents and cancellation reasons; financial/tax review before release. | Phase 5 |
+
+## Open decisions (owner review)
+| ID | Question | Recommended direction / risk |
+|---|---|---|
+| O01 | Are existing V1 records real client data or trial records? Are existing users owners of separate businesses? | **Confirmed (28 Dec 2026):** All existing local records (2 users, 4 invoices) are trial/testing records; only local MongoDB is used currently. Create a brand-new `super_admin` via interactive bootstrap; do not promote or delete legacy records. |
+| O02 | Exact tax handling/required fields: registrations, exempt/nil/zero-rated cases, places of supply, HSN/SAC, discounts, rounding, financial year and challan rules? | Confirm with applicable official rules and qualified reviewer; no automatic legal assumptions. |
+| O03 | Which finalized edit/cancel/correction and number-gap policy is acceptable? | Preserve historical totals and legally appropriate corrections; no overwrite by number. |
+| O04 | Is company profile visibility page-only or field-specific? | Page-only visibility with read-only approved public document fields; admin-only private notes never exposed. |
+| O05 | Email provider, verified sender identity, recipient confirmation, audit retention and quotas? | Approve after local development; fail safe if not configured. |
+| O06 | Template exact designs, supported columns/units/branding and multilingual requirements? | Start with one approved A4 design per type, optionally reuse V1 design; version any changes. |
+| O07 | Is admin authorized to access any tenant's document content or export? | Default no; explicit scoped support access and audit if later requested. |
+| O08 | Eligible commercial hosting tier and actual usage limits at pilot date? | Verify official terms; free plan is not a guaranteed SLA. |
+| O09 | Exact backup retention/recovery policy, pilot uptime target and asset size limits? | Approve after measuring; before live onboarding. |
+| O10 | Should quotations/challans convert to invoices or support expiry/delivery status in v2 initial release? | Useful optional enhancements after core creation/view works; approve before coding. |
+
+## Decision update template
+- ID / date / approved by:
+- Decision and reason:
+- Alternatives considered:
+- Affected requirements, schema/API, tests and phases:
+- Migration or compatibility consequences:
+- Status: confirmed / superseded / deferred.
+
+## Recorded approvals (28 December 2026 — Phase 1 authorization)
+- **Approved by:** Project owner (explicit Phase 1 prompt).
+- **Decisions confirmed for Phase 1:**
+  - `O01`: Existing local MongoDB users (2) and invoices (4) are trial/testing records; preserve locally without deleting or auto-assigning roles; create a completely new `super_admin` via `npm --prefix server run bootstrap:admin`.
+  - `P03` & `AUTH-01`: Disable public signup on both server (`/auth/signup`, `/api/v2/auth/signup`) and client UI; introduce `/api/v2` versioning.
+  - `P04` & `AUTH-02/03`: HttpOnly cookie-based JWT authentication (`__Host-billmitra_session` in prod, `billmitra_session` in dev, `SameSite=Lax`, 8h TTL, `HS256`, `iss`/`aud`), DB-backed `status`/`role`/`authVersion` verification, logout-all-sessions revocation, Origin + custom CSRF header (`X-BillMitra-CSRF: 1`). No URL tokens, no Bearer fallback, no JWT in response body or browser storage.
+  - **Password policy:** Minimum 15 characters for newly created/reset accounts, max 72 UTF-8 bytes (bcrypt safe limit), passphrases/spaces allowed, never trimmed/altered; preserve compatibility with existing hashes.
+  - **Testing & deps:** Node.js built-in `node:test` + `supertest`; approved `cookie-parser`, `helmet`, `express-rate-limit`, `@types/cookie-parser`, `@types/supertest`.
+  - **Git hygiene:** Untrack `server/.env` and 3 `server/uploads/*.pdf` files via `git rm --cached` while keeping local files intact.
+- **Unchanged / deferred:** `P02`, `P05`–`P15`, `P17`, and `O02`–`O10` remain unapproved pending their respective phases. No deployment authorized.

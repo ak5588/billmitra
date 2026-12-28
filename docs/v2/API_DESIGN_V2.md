@@ -1,0 +1,77 @@
+# Planned API contracts (not implemented)
+Proposed versioned prefix /api/v2. Verify real routes before coding. Preserve existing GET /health; no duplicate health endpoint needed. Legacy auth/invoice endpoints are migration risks, not alternative authorization paths. Disable public /auth/signup in both UI and server at approved phase; remove query token support; all retained legacy operations must check active identity and business ownership. Never silently change a V1 response contract; use migration adapter or controlled decommission.
+
+## Common conventions
+JSON UTF-8; authenticated via approved session mechanism; Content-Type validation; bounded body sizes (special image upload route). IDs opaque ObjectId strings. Monetary totals expose minor units in named fields (e.g. grandTotalPaise) and decimal rate/quantity strings; no ambiguous amount units. ISO UTC timestamps; validated date-only document fields. Errors: { code, message, fieldErrors?, requestId? }; no stack or secrets. 400 validation, 401 unauthenticated/invalid, 403 wrong role/suspended/hidden profile, 404 unknown/foreign tenant resource, 409 revision/idempotency/unique conflict, 413 oversize, 429 limits, 503 temporarily unavailable. Distinguish network/server errors from auth and not-found.
+
+Lists: { items: [], nextCursor: null|string } with bounded limit, cursor and deterministic sort; total optional where useful and efficient. Scoped filters query q/type/status/from/to; escape search and validate enums. Server rejects unknown privileged input; never trusts businessId from business owner. No implicit number overwrite. DTOs whitelist output fields.
+
+## Endpoints — candidate contract
+All paths below under /api/v2 unless explicitly marked otherwise.
+| Method + path | Auth | Input / result |
+|---|---|---|
+| POST /auth/login | Public, limited | email,password -> safe session user/role/flags, set approved session cookie |
+| GET /auth/me | authenticated | safe profile and role; permitted setup/status flags |
+| POST /auth/logout | authenticated | revoke/clear session; 204 |
+| PUT /auth/password | authenticated | currentPassword,newPassword -> invalidate/replace sessions safely |
+| GET /admin/dashboard | admin | aggregate businesses/status/templates |
+| GET /admin/businesses | admin | q/status/cursor; safe business list |
+| POST /admin/businesses | admin | validated company configuration + owner email/name and secure provisioning strategy; 201 safe business/owner metadata |
+| GET /admin/businesses/:id | admin | safe company+account config; no credentials |
+| PATCH /admin/businesses/:id/profile | admin | allowed company/default fields, revision -> config |
+| PATCH /admin/businesses/:id/status | admin | active/suspended; reason; atomic access invalidation |
+| PATCH /admin/businesses/:id/visibility | admin | showCompanyProfile boolean |
+| POST /admin/businesses/:id/reset-password | admin | secure reset via approved flow; no plaintext storage; audit |
+| POST /admin/businesses/:id/assets | admin | validated image upload; immutable asset id |
+| GET /admin/templates | admin | filter type/state/cursor; supported versions |
+| POST /admin/templates | admin | rendererKey + config, name/type -> candidate version (only if approved) |
+| POST /admin/templates/:id/publish | admin | publish immutable version; validations |
+| POST /admin/templates/:id/retire | admin | prevent new assignments; retain past versions |
+| PUT /admin/businesses/:id/templates/:type | admin | published templateVersionId; update effective future assignment |
+| GET /admin/activity | admin | safe paginated admin event metadata |
+| GET /business/context | owner | safe business ID, public issuer data, tax/assignment flags for editor; no private fields |
+| GET /business/profile | owner (visibility true) | read-only allowed profile fields |
+| GET /dashboard | owner | from/to; counts by type, issued invoice value, recent docs |
+| GET /customers | owner | q/active/cursor; paginated list |
+| POST /customers | owner | allowed customer fields -> 201 saved record |
+| GET /customers/:id | owner | scoped detailed record |
+| PATCH /customers/:id | owner | allowed fields/revision -> updated record |
+| POST /customers/:id/archive | owner | archive; no history deletion |
+| GET /items | owner | q/type/active/cursor |
+| POST /items | owner | allowed item fields -> 201 |
+| GET /items/:id | owner | scoped record |
+| PATCH /items/:id | owner | allowed catalog fields |
+| POST /items/:id/archive | owner | archive |
+| GET /documents | owner | q/type/status/date/cursor -> summaries, not full snapshots |
+| POST /documents | owner | create draft with type/party/lines; idempotency key; 201 |
+| GET /documents/:id | owner | saved document + permitted render context; historical snapshots |
+| PATCH /documents/:id | owner | draft only, allowlisted changes plus expectedRevision |
+| POST /documents/:id/issue | owner | expectedRevision + Idempotency-Key; validates, freezes snapshot and assigns server number |
+| DELETE /documents/:id | owner | draft only if approved; 204 |
+| POST /documents/:id/cancel | owner | issued document, approved reason/lifecycle; preserve record |
+| POST /documents/:id/duplicate | owner | optional approved refinement; new draft, new id/number later |
+| POST /documents/:id/convert | owner | optional approved quote/challan conversion; new invoice draft, linked reference |
+| GET /documents/:id/render | owner | canonical render DTO, same version/snapshot; no raw filesystem path |
+| GET /documents/:id/pdf | owner | authorized binary generated on demand, no-store, safe filename |
+| POST /documents/:id/email | owner | approved recipient + idempotency; in-memory PDF; provider accepted status or safe failure (when configured) |
+| GET /assets/:id | authorized scoped | validated immutable asset bytes if needed; no public listing or cross-tenant access |
+
+Template preview for admin uses synthetic sample data, not another tenant's document. No admin endpoints for owner document/customer contents initially. Browser native share and print require no extra send endpoint. If email unavailable, return capability flag and offer manual fallback; do not create an endpoint that reports success without provider consent/acceptance.
+
+## Example draft payload (illustrative only, not approved schema)
+```json
+{
+  "type": "invoice",
+  "date": "2026-12-28",
+  "taxMode": "non_gst",
+  "customerId": "<owned-customer-id>",
+  "lines": [
+    { "catalogItemId": "<owned-item-id>", "description": "Machine maintenance", "quantity": "2", "unit": "job", "unitRate": "1250.00" }
+  ],
+  "notes": "Example only"
+}
+```
+Server resolves business from session; validates references; applies reviewed defaults and approved overrides; recalculates totals, does not accept number, company identity, admin template id, or grand total from the client. Issuance returns finalized record with authoritative number, revision, snapshots, exact totals and render version. Missing template/business config is an actionable setup error, not silent fallback.
+
+## Idempotency and concurrency
+Use a stable client-generated request key for one logical create/issue/email action. Retried identical request returns same result or recorded state; different payload with same key -> 409. Draft updates use revision and compare-and-set; on conflict user can reload/reconcile. Never retry mutations blindly. If email delivery outcome is uncertain, label uncertain and avoid automatic resend. For history, detail and PDF use private/no-store policy where applicable, abort stale read requests. Rate limit login, reset, email and rendering separately.

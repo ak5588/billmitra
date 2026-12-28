@@ -1,41 +1,22 @@
 import { Router } from 'express';
-import { User } from '../models/User';
-import bcrypt from 'bcryptjs';
-import jwt from 'jsonwebtoken';
+import { AppConfig, env } from '../config/env';
+import { createAuthMiddleware } from '../middlewares/authMiddleware';
+import { createAuthRateLimiters } from '../middlewares/rateLimit';
+import { createAuthController } from '../controllers/authController';
 
-const router = Router();
+export function createLegacyAuthRouter(config: AppConfig = env) {
+  const router = Router();
+  const controller = createAuthController(config);
+  const authMiddleware = createAuthMiddleware(config);
+  const { ipLimiter, accountLimiter } = createAuthRateLimiters(config);
 
-router.post('/signup', async (req, res) => {
-  const { name, email, password } = req.body;
-  if (!email || !password) return res.status(400).json({ message: 'Email and password are required' });
-  try {
-    const exists = await User.findOne({ email });
-    if (exists) return res.status(400).json({ message: 'User already exists' });
-    const passwordHash = await bcrypt.hash(password, 10);
-    const user = new User({ name, email, passwordHash });
-    await user.save();
-    const token = jwt.sign({ id: user._id, email: user.email }, process.env.JWT_SECRET || '', { expiresIn: '7d' });
-    res.json({ token, user: { id: user._id, email: user.email, name: user.name } });
-  } catch (err) {
-    console.error(err);
-    res.status(500).json({ message: 'Server error' });
-  }
-});
+  router.post('/signup', controller.signupDisabled);
+  router.post('/login', ipLimiter, accountLimiter, controller.login);
+  router.get('/me', authMiddleware, controller.getMe);
+  router.post('/logout', authMiddleware, controller.logout);
+  router.put('/change-password', authMiddleware, ipLimiter, controller.changePassword);
 
-router.post('/login', async (req, res) => {
-  const { email, password } = req.body;
-  if (!email || !password) return res.status(400).json({ message: 'Email and password are required' });
-  try {
-    const user = await User.findOne({ email });
-    if (!user) return res.status(400).json({ message: 'Invalid credentials' });
-    const ok = await bcrypt.compare(password, user.passwordHash);
-    if (!ok) return res.status(400).json({ message: 'Invalid credentials' });
-    const token = jwt.sign({ id: user._id, email: user.email }, process.env.JWT_SECRET || '', { expiresIn: '7d' });
-    res.json({ token, user: { id: user._id, email: user.email, name: user.name } });
-  } catch (err) {
-    console.error(err);
-    res.status(500).json({ message: 'Server error' });
-  }
-});
+  return router;
+}
 
-export default router;
+export default createLegacyAuthRouter(env);
