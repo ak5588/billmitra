@@ -1,14 +1,14 @@
 # Living implementation state
 
 **Updated:** 28 December 2026
-**Current:** **Phase 1 implemented & automated-verified** (see [PHASE_1_IMPLEMENTATION_REPORT.md](PHASE_1_IMPLEMENTATION_REPORT.md)). **Waiting for owner review, local `bootstrap:admin` execution, browser login check, and Phase 2 authorization.**
+**Current:** **Phase 2 implemented & automated-verified** (see [PHASE_2_IMPLEMENTATION_REPORT.md](PHASE_2_IMPLEMENTATION_REPORT.md)). Phase 1 manual verification and local Super Admin bootstrap confirmed by owner. **Waiting for owner manual browser QA of Phase 2 and Phase 3 authorization.**
 
 | Phase | Status | Evidence / next gate |
 |---|---|---|
 | 0 | Completed | [PHASE_0_REPOSITORY_AUDIT.md](PHASE_0_REPOSITORY_AUDIT.md) delivered & approved |
-| 1 | Implemented (automated tests passed; browser login QA pending owner bootstrap) | `npm run typecheck`, `npm run build`, `npm --prefix server test` (8/8 suites covering auth, roles, revocation, CSRF/CORS, rate limit, bootstrap, legacy guards) passed. Owner to run `npm --prefix server run bootstrap:admin` & verify login in browser. |
-| 2 | Not started | Awaiting Phase 1 review & explicit Phase 2 authorization (`businesses`, provisioning, company profile/visibility, `activity_logs`) |
-| 3 | Not started | Secure role context; planned routes |
+| 1 | Verified (local) | Automated tests (8/8), builds, typecheck, local `bootstrap:admin`, and owner manual browser verification complete. Production HTTPS verification deferred to Phase 12. |
+| 2 | Implemented (automated tests passed; owner manual browser QA pending) | `npm run typecheck`, `npm run build`, `npm --prefix server test` (10/10 tests across Phase 1 + Phase 2 suites) passed. Dev DB & local files preserved. Owner manual UI checklist pending. |
+| 3 | Not started | Awaiting Phase 2 review & explicit Phase 3 authorization (`P11` routing/shell/bundled CSS) |
 | 4 | Not started | Tenant checks and reusable UI |
 | 5 | Not started | Tax/lifecycle/schema/numbering approval (`O02`, `O03`) |
 | 6 | Not started | Renderer/template/version design approval (`O06`) |
@@ -19,32 +19,23 @@
 | 11 | Not started | Document data/status ready |
 | 12 | Not started | All pilot release gates (`O08`, `O09`) |
 
-## Phase 1 implemented evidence (28 December 2026)
-- **Git hygiene:** Untracked `server/.env` and 3 `server/uploads/invoice-*.pdf` files via `git rm --cached`; local files verified preserved; `.gitignore` matches them while keeping `.env.example` and `.gitkeep` trackable.
-- **Database preservation (read-only audit):** Local `billmitra` DB unchanged (`users`: 2 docs, both unprovisioned; `invoices`: 4 docs untouched).
+## Phase 2 implemented evidence (28 December 2026)
+- **MongoDB topology verified:** Standalone (`setName: null`) — implemented recoverable idempotent provisioning workflow without assuming transactions.
+- **New collections (empty in dev DB):** `businesses`, `assets`, `activity_logs` with unique ownership/idempotency/dedup indexes.
+- **New server dependency:** `sharp ^0.35.6` (validated raster PNG/JPEG/WebP, metadata stripping, `<= 2 MiB` input, `<= 512 KiB` stored, `<= 1600 px`, `<= 16 MP`).
 - **Automated checks:**
   - `npm run typecheck` (client + server, `strict: true`): **PASS**
-  - `npm run build` (client Vite + server `tsc`): **PASS**
-  - `npm --prefix server test` (`node:test` + `supertest` on isolated temp test DB): **PASS** (`8/8` suites)
-  - `bootstrapAdmin.ts` CLI argument rejection check: **PASS** (exit `1`)
-- **Not run in Phase 1:** Interactive browser login/logout/refresh/keyboard QA (awaiting owner running `bootstrap:admin` with private credentials), production HTTPS deployment startup, and full multi-tenant business isolation (deferred to Phase 2 `businesses` collection).
-
-## Phase 0 verified evidence (28 December 2026)
-- `npm run typecheck` (client + server, `strict: true`): **PASS**.
-- Read-only Git & local DB metadata audits completed; see [PHASE_0_REPOSITORY_AUDIT.md](PHASE_0_REPOSITORY_AUDIT.md).
+  - `npm run build` (client Vite 270 kB + server `tsc`): **PASS**
+  - `npm --prefix server test` (`node:test` + `supertest`, isolated test DBs): **PASS** (`10/10` tests, `2/2` suites)
+- **Data preservation (read-only audit):** `users` unchanged (`2` unprovisioned + `1` active `super_admin`); `invoices` unchanged (`4` docs, `totalAmount: 1050`, `totalTax: 50`, identical IDs); `server/.env` & 3 local PDFs preserved and untracked.
+- **Not run:** Interactive browser QA of Phase 2 admin/owner UI (requires owner credentials; no demo businesses seeded in dev DB).
 
 ## Decisions
-- Confirmed `C01`–`C13`, `O01`, `P01` (foundation), `P03`, `P04`, 15-char/72-byte password policy, Git untracking, `node:test` + `supertest`, and approved Phase 1 dependencies in [DECISION_REGISTER.md](DECISION_REGISTER.md).
-- `P02`, `P05`–`P15`, `P17`, and `O02`–`O10` remain unapproved pending their respective phases.
-
-## Known risks & remaining items
-- `server/.env` still exists in earlier Git commits (rotate any real secrets previously committed).
-- In-memory auth rate limiting is single-instance only.
-- Logout invalidates all sessions for the account (`authVersion` increment).
-- Complete business tenant isolation is not yet implemented (`businesses` collection belongs to Phase 2).
-- Empty root `src/` remains locked on disk by pre-existing dev processes.
+- Confirmed Phase 1 (`C01`–`C13`, `O01`, `P03`, `P04`, 15–72B password policy) and Phase 2 (`P01`, `O04`, `O07`, `P14`, `P15`, `P16`) in [DECISION_REGISTER.md](DECISION_REGISTER.md).
+- `P02`, `P05`–`P13`, `P17`, `O02`, `O03`, `O05`, `O06`, `O08`–`O10` remain unapproved pending their respective phases.
 
 ## Change log
 - 2026-12-28: Phase 0 planning pack installed.
-- 2026-12-28 (Phase 0): Repository audit, sanitized DB metadata check, `PHASE_0_REPOSITORY_AUDIT.md`, and Phase 1 plan completed.
-- 2026-12-28 (Phase 1): Implemented Git cleanup, additive `User` auth fields + single-admin unique partial index, interactive `bootstrapAdmin.ts` & hardened `resetPassword.ts`, 15-char/72-byte password policy, disabled public signup (UI + server), HttpOnly cookie JWT auth (`HS256`, `iss`/`aud`, 8h TTL), DB-backed `status`/`role`/`authVersion`/`mustChangePassword` middleware, `requireRole`/`requireBusinessContext`, Origin+CSRF guard, Helmet, IP+account rate limiting, `/api/v2/auth/*`, hardened legacy `/auth` & `/invoice`, client cookie integration + Super Admin Phase 1 entry screen, and isolated `node:test` + `supertest` suite. Created `PHASE_1_IMPLEMENTATION_REPORT.md` and updated `DECISION_REGISTER.md` and `README.md`.
+- 2026-12-28 (Phase 0): Repository audit & Phase 1 plan completed.
+- 2026-12-28 (Phase 1): Auth/security/cookie foundation, Git cleanup, `bootstrapAdmin.ts`, and `auth.test.ts` implemented and owner-verified locally.
+- 2026-12-28 (Phase 2): Implemented `Business`, `Asset`, `ActivityLog` models, standalone-safe idempotent provisioning, `sharp` image pipeline, server-side tenant context, `/api/v2/admin/*`, `/api/v2/business/*`, `/api/v2/assets/:id`, blocked legacy `/invoice/*`, Super Admin portal UI, read-only Owner portal UI, `ConfirmDialog`, and `phase2.test.ts`. Created `PHASE_2_IMPLEMENTATION_REPORT.md` and updated `DECISION_REGISTER.md` and `README.md`.

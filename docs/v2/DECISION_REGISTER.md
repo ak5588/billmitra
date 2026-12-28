@@ -21,7 +21,7 @@
 ## Proposed design decisions to review (recommended defaults)
 | ID | Proposal | Gate |
 |---|---|---|
-| P01 | Modular monolith; one shared app/API/DB; tenant-scope by businessId and one unique owner relationship. | **Approved for Phase 1** (business link lands Phase 2) |
+| P01 | Modular monolith; one shared app/API/DB; tenant-scope by businessId and one unique owner relationship. | **Approved & implemented (Phase 1–2)** |
 | P02 | Add separate V2 documents collection; preserve legacy invoices read-only until controlled migration; never recalculate legacy totals. | Phase 0/5 |
 | P03 | New V2 /api/v2 routes; keep safe legacy routes during transition, retire public signup and URL tokens. No API drift without compatibility plan. | **Approved & implemented (Phase 1)** |
 | P04 | Authenticated session via secure HttpOnly cookie with server-checked role, account and authVersion (JWT), CSRF protection; no URL tokens. | **Approved & implemented (Phase 1)** |
@@ -34,9 +34,9 @@
 | P11 | Add URL router, responsive shell, local bundled styling/fonts, reusable form/search/dialog primitives; keep native state unless real complexity justifies library. | Phase 3 |
 | P12 | Searchable paginated history, duplicate and optional quote/challan-to-invoice conversion that copies data and does not claim payment. | Phase 8/9 |
 | P13 | Suggested domains billmitra.trinetraweblab.in and api.billmitra.trinetraweblab.in; /admin in same SPA; external health monitoring only where provider policy permits. | Deployment |
-| P14 | Admin activity records for provisioning, visibility, assignment, reset and suspension only; no secret values or unrestricted financial access. | Phase 2 |
-| P15 | Versioned compressed image assets persisted once in MongoDB initially, or storage-neutral adapter if needed. No external URL fetch in renderer. | Phase 2/6 |
-| P16 | Admin can recover/reset owner password through authenticated flow with temporary password/forced change; no plaintext storage or public reset initially. | Phase 1/2 |
+| P14 | Admin activity records for provisioning, visibility, assignment, reset and suspension only; no secret values or unrestricted financial access. | **Approved & implemented (Phase 2)** |
+| P15 | Versioned compressed image assets persisted once in MongoDB initially, or storage-neutral adapter if needed. No external URL fetch in renderer. | **Approved & implemented (Phase 2)** |
+| P16 | Admin can recover/reset owner password through authenticated flow with temporary password/forced change; no plaintext storage or public reset initially. | **Approved & implemented (Phase 2)** |
 | P17 | For V2 hard-delete drafts only, archive master records, preserve issued documents and cancellation reasons; financial/tax review before release. | Phase 5 |
 
 ## Open decisions (owner review)
@@ -45,10 +45,10 @@
 | O01 | Are existing V1 records real client data or trial records? Are existing users owners of separate businesses? | **Confirmed (28 Dec 2026):** All existing local records (2 users, 4 invoices) are trial/testing records; only local MongoDB is used currently. Create a brand-new `super_admin` via interactive bootstrap; do not promote or delete legacy records. |
 | O02 | Exact tax handling/required fields: registrations, exempt/nil/zero-rated cases, places of supply, HSN/SAC, discounts, rounding, financial year and challan rules? | Confirm with applicable official rules and qualified reviewer; no automatic legal assumptions. |
 | O03 | Which finalized edit/cancel/correction and number-gap policy is acceptable? | Preserve historical totals and legally appropriate corrections; no overwrite by number. |
-| O04 | Is company profile visibility page-only or field-specific? | Page-only visibility with read-only approved public document fields; admin-only private notes never exposed. |
+| O04 | Is company profile visibility page-only or field-specific? | **Confirmed (28 Dec 2026):** Page-only visibility (`visibility.showCompanyProfile`). Hidden profile blocks owner API/UI/assets; future authorized documents still print approved issuer fields. |
 | O05 | Email provider, verified sender identity, recipient confirmation, audit retention and quotas? | Approve after local development; fail safe if not configured. |
 | O06 | Template exact designs, supported columns/units/branding and multilingual requirements? | Start with one approved A4 design per type, optionally reuse V1 design; version any changes. |
-| O07 | Is admin authorized to access any tenant's document content or export? | Default no; explicit scoped support access and audit if later requested. |
+| O07 | Is admin authorized to access any tenant's document content or export? | **Confirmed (28 Dec 2026):** No. Super Admin manages company config and accounts only; cannot access client invoices/quotations/challans/customers/items. |
 | O08 | Eligible commercial hosting tier and actual usage limits at pilot date? | Verify official terms; free plan is not a guaranteed SLA. |
 | O09 | Exact backup retention/recovery policy, pilot uptime target and asset size limits? | Approve after measuring; before live onboarding. |
 | O10 | Should quotations/challans convert to invoices or support expiry/delivery status in v2 initial release? | Useful optional enhancements after core creation/view works; approve before coding. |
@@ -70,4 +70,14 @@
   - **Password policy:** Minimum 15 characters for newly created/reset accounts, max 72 UTF-8 bytes (bcrypt safe limit), passphrases/spaces allowed, never trimmed/altered; preserve compatibility with existing hashes.
   - **Testing & deps:** Node.js built-in `node:test` + `supertest`; approved `cookie-parser`, `helmet`, `express-rate-limit`, `@types/cookie-parser`, `@types/supertest`.
   - **Git hygiene:** Untrack `server/.env` and 3 `server/uploads/*.pdf` files via `git rm --cached` while keeping local files intact.
-- **Unchanged / deferred:** `P02`, `P05`–`P15`, `P17`, and `O02`–`O10` remain unapproved pending their respective phases. No deployment authorized.
+- **Unchanged / deferred:** `P02`, `P05`–`P13`, `P17`, `O02`, `O03`, `O05`, `O06`, and `O08`–`O10` remain unapproved pending their respective phases. No deployment authorized.
+
+## Recorded approvals (28 December 2026 — Phase 2 authorization)
+- **Approved by:** Project owner (explicit Phase 2 prompt; Phase 1 manual browser verification and local Super Admin bootstrap confirmed complete).
+- **Decisions confirmed for Phase 2:**
+  - `P01`: Single owner per business via unique `businesses.ownerUserId`; one shared app/API/DB; no staff accounts or membership collection.
+  - `O04`: Page-only company profile visibility (`visibility.showCompanyProfile`), enforced in both backend API/asset routes and frontend UI; owners cannot edit company info.
+  - `O07`: Super Admin has NO automatic access to client financial documents, customers, or items.
+  - `P14`: Administrative `activity_logs` collection recording business creation, profile/owner updates, suspension/reactivation, password reset, visibility, and branding asset updates — no secrets/hashes/tokens/full bank account numbers/raw images.
+  - `P15`: Compressed, immutable, versioned branding assets (`logo`, `signature`, `stamp`, `payment_qr`) stored in MongoDB `assets` collection via `sharp` (`<= 2 MiB` upload, `<= 512 KiB` stored, `<= 1600 px`, `<= 16 MP`). No generated PDFs stored.
+  - `P16`: Temporary password on onboarding and admin reset (15–72B policy), `mustChangePassword: true`, `authVersion` revocation of all prior sessions.

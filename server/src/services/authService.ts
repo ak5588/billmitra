@@ -1,6 +1,7 @@
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { User } from '../models/User';
+import { Business } from '../models/Business';
 import { env, AppConfig } from '../config/env';
 import { HttpError } from '../utils/httpError';
 import { validateEmail, validateNewPassword } from '../validators/authValidator';
@@ -22,27 +23,26 @@ export function signSessionToken(
   authVersion: number,
   config: AppConfig = env
 ): string {
-  return jwt.sign(
-    { authVersion },
-    config.jwtSecret,
-    {
-      algorithm: 'HS256',
-      subject: userId,
-      issuer: config.jwtIssuer,
-      audience: config.jwtAudience,
-      expiresIn: config.sessionTtlSeconds,
-    }
-  );
+  return jwt.sign({ authVersion }, config.jwtSecret, {
+    algorithm: 'HS256',
+    subject: userId,
+    issuer: config.jwtIssuer,
+    audience: config.jwtAudience,
+    expiresIn: config.sessionTtlSeconds,
+  });
 }
 
-export function serializeSafeUser(user: {
-  _id: any;
-  name?: string;
-  email: string;
-  role?: UserRole;
-  status?: UserStatus;
-  mustChangePassword?: boolean;
-}): SafeUserResponse {
+export function serializeSafeUser(
+  user: {
+    _id: any;
+    name?: string;
+    email: string;
+    role?: UserRole;
+    status?: UserStatus;
+    mustChangePassword?: boolean;
+  },
+  businessId?: string
+): SafeUserResponse {
   if (!isValidRole(user.role) || !isValidStatus(user.status)) {
     throw new HttpError(
       403,
@@ -58,7 +58,30 @@ export function serializeSafeUser(user: {
     role: user.role,
     status: user.status,
     mustChangePassword: Boolean(user.mustChangePassword),
+    ...(businessId ? { businessId } : {}),
   };
+}
+
+async function resolveOwnerBusinessForAuth(userId: any): Promise<string | undefined> {
+  const business = await Business.findOne({ ownerUserId: userId }).select('_id status').lean();
+  if (!business) {
+    return undefined;
+  }
+  if (business.status === 'suspended') {
+    throw new HttpError(
+      403,
+      'This business account has been suspended. Contact your administrator.',
+      'BUSINESS_SUSPENDED'
+    );
+  }
+  if (business.status === 'provisioning') {
+    throw new HttpError(
+      403,
+      'This business account is still being set up. Contact your administrator.',
+      'BUSINESS_PROVISIONING'
+    );
+  }
+  return business._id.toString();
 }
 
 export async function authenticateUser(
@@ -98,10 +121,15 @@ export async function authenticateUser(
     );
   }
 
+  let businessId: string | undefined;
+  if (user.role === 'business_owner') {
+    businessId = await resolveOwnerBusinessForAuth(user._id);
+  }
+
   const token = signSessionToken(user._id.toString(), user.authVersion, config);
   return {
     token,
-    user: serializeSafeUser(user),
+    user: serializeSafeUser(user, businessId),
   };
 }
 
@@ -119,7 +147,13 @@ export async function getUserProfile(userId: string): Promise<SafeUserResponse> 
       'ACCOUNT_SUSPENDED'
     );
   }
-  return serializeSafeUser(user);
+
+  let businessId: string | undefined;
+  if (user.role === 'business_owner') {
+    businessId = await resolveOwnerBusinessForAuth(user._id);
+  }
+
+  return serializeSafeUser(user, businessId);
 }
 
 /**
@@ -198,7 +232,6 @@ export async function createSuperAdminAccount(input: {
   const email = validateEmail(input.email);
   const password = validateNewPassword(input.password, 'password');
 
-  // Ensure the unique partial index exists before attempting insertion.
   await User.createIndexes();
 
   const existingEmail = await User.findOne({ email }).select('_id');
@@ -241,11 +274,7 @@ export async function createSuperAdminAccount(input: {
           'SUPER_ADMIN_EXISTS'
         );
       }
-      throw new HttpError(
-        409,
-        'An account with this email already exists.',
-        'EMAIL_EXISTS'
-      );
+      throw new HttpError(409, 'An account with this email already exists.', 'EMAIL_EXISTS');
     }
     throw err;
   }

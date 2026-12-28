@@ -18,4 +18,5 @@ export interface SafeUserResponse {
   role: UserRole;
   status: UserStatus;
   mustChangePassword: boolean;
+  businessId?: string;
 }

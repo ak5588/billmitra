@@ -3,6 +3,7 @@ import jwt from 'jsonwebtoken';
 import mongoose from 'mongoose';
 import { AppConfig, env } from '../config/env';
 import { User } from '../models/User';
+import { Business } from '../models/Business';
 import { HttpError } from '../utils/httpError';
 import { isValidRole, isValidStatus } from '../services/authService';
 import type { ActorContext, UserRole } from '../types/auth';
@@ -121,14 +122,39 @@ export function createAuthMiddleware(config: AppConfig = env) {
       }
 
       const mustChangePassword = Boolean(user.mustChangePassword);
-      if (mustChangePassword && !ALLOWED_WHEN_PASSWORD_CHANGE_REQUIRED.has(normalizeRouteKey(req))) {
+      const routeKey = normalizeRouteKey(req);
+
+      if (mustChangePassword && !ALLOWED_WHEN_PASSWORD_CHANGE_REQUIRED.has(routeKey)) {
         return res.status(403).json({
           code: 'PASSWORD_CHANGE_REQUIRED',
           message: 'You must change your password before accessing this resource.',
         });
       }
 
-      // Never fabricate businessId; Phase 2 will resolve verified business ownership.
+      // Resolve trusted business relationship server-side from unique businesses.ownerUserId.
+      let businessId: string | undefined;
+      if (user.role === 'business_owner') {
+        const business = await Business.findOne({ ownerUserId: user._id })
+          .select('_id status')
+          .lean();
+
+        if (business && business.status === 'suspended') {
+          return res.status(403).json({
+            code: 'BUSINESS_SUSPENDED',
+            message: 'This business account has been suspended. Contact your administrator.',
+          });
+        }
+        if (business && business.status === 'provisioning') {
+          return res.status(403).json({
+            code: 'BUSINESS_PROVISIONING',
+            message: 'This business account is still being set up. Contact your administrator.',
+          });
+        }
+        if (business && business.status === 'active') {
+          businessId = business._id.toString();
+        }
+      }
+
       req.userId = user._id.toString();
       req.actor = {
         userId: user._id.toString(),
@@ -137,10 +163,11 @@ export function createAuthMiddleware(config: AppConfig = env) {
         role: user.role,
         status: user.status,
         mustChangePassword,
+        ...(businessId ? { businessId } : {}),
       };
 
       return next();
-    } catch (err) {
+    } catch {
       return next(
         new HttpError(
           503,
@@ -175,9 +202,8 @@ export function requireRole(...allowedRoles: UserRole[]) {
 }
 
 /**
- * Ensures business-owned resources (including retained legacy invoice endpoints)
- * can only be accessed by a business_owner linked to a verified active business.
- * Until Phase 2 introduces the businesses collection, businessId is unset and access fails closed.
+ * Ensures business-owned resources can only be accessed by an active business_owner
+ * linked to a verified active business.
  */
 export function requireBusinessContext(req: AuthRequest, res: Response, next: NextFunction) {
   if (!req.actor) {
