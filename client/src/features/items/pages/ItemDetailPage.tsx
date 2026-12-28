@@ -2,7 +2,11 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { itemService } from '../services/itemService';
 import type { ItemDTO } from '../types';
-import { ITEM_TYPE_BADGE_TONE, ITEM_TYPE_LABELS } from '../../../constants/master';
+import {
+  ITEM_TAX_CLASSIFICATION_LABELS,
+  ITEM_TYPE_BADGE_TONE,
+  ITEM_TYPE_LABELS,
+} from '../../../constants/master';
 import { Button } from '../../../components/ui/Button';
 import { ConfirmDialog } from '../../../components/ui/ConfirmDialog';
 import { ErrorState, LoadingState, PageHeader } from '../../../components/ui/FeedbackStates';
@@ -125,6 +129,30 @@ export const ItemDetailPage: React.FC = () => {
           <div>
             <dt className="text-xs text-[var(--bm-text-muted)]">Status</dt>
             <dd className="mt-1 text-[var(--bm-text)]">{item.active ? 'Active' : 'Archived'}</dd>
+          </div>
+          <div>
+            <dt className="text-xs text-[var(--bm-text-muted)]">Tax Classification (Default)</dt>
+            <dd className="mt-1 text-[var(--bm-text)]">
+              {item.taxClassification
+                ? ITEM_TAX_CLASSIFICATION_LABELS[item.taxClassification]
+                : '— (Not configured)'}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-xs text-[var(--bm-text-muted)]">Default GST Rate</dt>
+            <dd className="mt-1 font-mono text-[var(--bm-text)]">
+              {item.defaultGstRate !== null ? `${item.defaultGstRate}%` : '— (Not set)'}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-xs text-[var(--bm-text-muted)]">Default Rate Basis</dt>
+            <dd className="mt-1 text-[var(--bm-text)]">
+              {item.priceIncludesGst === true
+                ? 'GST Inclusive'
+                : item.priceIncludesGst === false
+                  ? 'GST Exclusive'
+                  : '— (Not configured)'}
+            </dd>
           </div>
         </dl>
       </section>

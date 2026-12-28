@@ -1,5 +1,7 @@
 export type BusinessStatus = 'provisioning' | 'active' | 'suspended';
 export type TaxMode = 'gst' | 'non_gst';
+export type RegistrationCategory = 'unregistered' | 'regular_gst' | 'composition';
+export type DocumentType = 'invoice' | 'quotation' | 'challan';
 export type AssetKind = 'logo' | 'signature' | 'stamp' | 'payment_qr';
 
 export type ActivityAction =
@@ -10,7 +12,8 @@ export type ActivityAction =
   | 'business_reactivated'
   | 'owner_password_reset'
   | 'visibility_updated'
-  | 'branding_asset_updated';
+  | 'branding_asset_updated'
+  | 'document_sequence_configured';
 
 export interface CompanyAddress {
   line1: string;
@@ -27,6 +30,27 @@ export interface CompanyTax {
   gstin: string;
   pan: string;
   defaultTaxMode: TaxMode;
+  registrationCategory?: RegistrationCategory | null;
+  registrationStateCode?: string;
+  permittedTaxModes?: TaxMode[];
+  permittedGstRates?: string[];
+}
+
+export interface DocumentSequenceDTO {
+  id: string;
+  businessId: string;
+  documentType: DocumentType;
+  financialYear: string;
+  series: string;
+  prefix: string;
+  startingNumber: number;
+  lastAllocated: number;
+  nextPreview: string | null;
+  sequenceVersion: number;
+  configLocked: boolean;
+  hasPendingReservation: boolean;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface CompanyBanking {

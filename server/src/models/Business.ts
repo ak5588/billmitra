@@ -1,5 +1,5 @@
 import { Schema, model, Types } from 'mongoose';
-import type { BusinessStatus, TaxMode } from '../types/business';
+import type { BusinessStatus, RegistrationCategory, TaxMode } from '../types/business';
 
 export interface IBusinessAddress {
   line1: string;
@@ -16,6 +16,14 @@ export interface IBusinessTax {
   gstin: string;
   pan: string;
   defaultTaxMode: TaxMode;
+  /** Explicitly configured by Super Admin; NEVER inferred solely from presence of GSTIN. */
+  registrationCategory?: RegistrationCategory | null;
+  /** Two-digit verified Indian GST state/UT code (e.g. '27' Maharashtra). */
+  registrationStateCode?: string;
+  /** Explicit document tax modes permitted for this business (empty = setup required). */
+  permittedTaxModes?: TaxMode[];
+  /** Exact decimal string GST rates enabled for this business (e.g. ['0','5','12','18','28']). */
+  permittedGstRates?: string[];
 }
 
 export interface IBusinessBanking {
@@ -91,6 +99,20 @@ const taxSchema = new Schema<IBusinessTax>(
     gstin: { type: String, trim: true, uppercase: true, default: '' },
     pan: { type: String, trim: true, uppercase: true, default: '' },
     defaultTaxMode: { type: String, enum: ['gst', 'non_gst'], default: 'non_gst' },
+    registrationCategory: {
+      type: String,
+      enum: ['unregistered', 'regular_gst', 'composition', null],
+      default: null,
+    },
+    registrationStateCode: { type: String, trim: true, default: '' },
+    permittedTaxModes: {
+      type: [{ type: String, enum: ['gst', 'non_gst'] }],
+      default: [],
+    },
+    permittedGstRates: {
+      type: [{ type: String, trim: true }],
+      default: [],
+    },
   },
   { _id: false }
 );

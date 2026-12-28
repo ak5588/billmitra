@@ -3,12 +3,14 @@ import { MIN_PASSWORD_LENGTH } from '../../../constants';
 import { ConfirmDialog } from '../../../components/ui/ConfirmDialog';
 import { adminService, getAssetUrl } from '../services/adminService';
 import { ActivityLogList } from './ActivityLogList';
+import { DocumentSequenceConfig } from './DocumentSequenceConfig';
 import {
   generateTemporaryPassword,
   type AssetKind,
   type BusinessDetailDTO,
   type CompanyDetails,
   type DocumentDefaults,
+  type RegistrationCategory,
   type TaxMode,
 } from '../types';
 
@@ -566,6 +568,103 @@ export const BusinessDetail: React.FC<BusinessDetailProps> = ({ businessId, onBa
             />
           </div>
           <div>
+            <label htmlFor="ed-reg-cat" className="block text-sm font-medium">
+              Tax Registration Category
+            </label>
+            <select
+              id="ed-reg-cat"
+              value={company.tax.registrationCategory ?? ''}
+              onChange={(e) =>
+                setCompany((c) =>
+                  c
+                    ? {
+                        ...c,
+                        tax: {
+                          ...c.tax,
+                          registrationCategory:
+                            e.target.value === ''
+                              ? null
+                              : (e.target.value as RegistrationCategory),
+                        },
+                      }
+                    : c
+                )
+              }
+              className={inputCls}
+            >
+              <option value="">Not configured (blocks issuance)</option>
+              <option value="unregistered">Unregistered</option>
+              <option value="regular_gst">Regular GST</option>
+              <option value="composition">Composition (Deferred)</option>
+            </select>
+          </div>
+          <div>
+            <label htmlFor="ed-reg-state" className="block text-sm font-medium">
+              GST State/UT Code (2 digits)
+            </label>
+            <input
+              id="ed-reg-state"
+              type="text"
+              maxLength={2}
+              placeholder="e.g. 27"
+              value={company.tax.registrationStateCode ?? ''}
+              onChange={(e) =>
+                setCompany((c) =>
+                  c
+                    ? {
+                        ...c,
+                        tax: { ...c.tax, registrationStateCode: e.target.value.trim() },
+                      }
+                    : c
+                )
+              }
+              className={inputCls}
+            />
+          </div>
+          <div>
+            <label htmlFor="ed-permitted-modes" className="block text-sm font-medium">
+              Permitted Document Modes
+            </label>
+            <select
+              id="ed-permitted-modes"
+              value={(company.tax.permittedTaxModes ?? []).slice().sort().join(',')}
+              onChange={(e) => {
+                const raw = e.target.value;
+                const modes: TaxMode[] = raw ? (raw.split(',') as TaxMode[]) : [];
+                setCompany((c) =>
+                  c ? { ...c, tax: { ...c.tax, permittedTaxModes: modes } } : c
+                );
+              }}
+              className={inputCls}
+            >
+              <option value="">Not configured (blocks issuance)</option>
+              <option value="non_gst">Non-GST Only</option>
+              <option value="gst">GST Only</option>
+              <option value="gst,non_gst">Both GST &amp; Non-GST</option>
+            </select>
+          </div>
+          <div>
+            <label htmlFor="ed-permitted-rates" className="block text-sm font-medium">
+              Permitted GST Rates (comma-separated)
+            </label>
+            <input
+              id="ed-permitted-rates"
+              type="text"
+              placeholder="e.g. 0, 5, 12, 18, 28"
+              value={(company.tax.permittedGstRates ?? []).join(', ')}
+              onChange={(e) => {
+                const rates = e.target.value
+                  .split(',')
+                  .map((s) => s.trim())
+                  .filter(Boolean);
+                setCompany((c) =>
+                  c ? { ...c, tax: { ...c.tax, permittedGstRates: rates } } : c
+                );
+              }}
+              className={inputCls}
+            />
+          </div>
+          <div>
             <label htmlFor="ed-bank" className="block text-sm font-medium">
               Bank Name
             </label>
@@ -778,6 +877,12 @@ export const BusinessDetail: React.FC<BusinessDetailProps> = ({ businessId, onBa
           </div>
         </form>
       </section>
+
+      {/* Initial Financial-Year Numbering Configuration */}
+      <DocumentSequenceConfig
+        businessId={business.id}
+        onConfigured={() => setActivityRefreshKey((k) => k + 1)}
+      />
 
       {/* Scoped Activity History */}
       <ActivityLogList key={activityRefreshKey} businessId={business.id} />

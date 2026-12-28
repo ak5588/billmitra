@@ -1,8 +1,8 @@
 # Target system design (Phase 1–2 implemented; Phase 3+ proposed)
 
-**As-built note (28 December 2026 — after Phase 4):**
-- **Implemented:** Modular monolith (`client/` + `server/`), React Router v7 with role/visibility/password-change guards & lazy routes, `ThemeProvider` (light/dark/system), `AuthProvider`, local Tailwind CSS v4 + `@fontsource/poppins`, Navy/Blue design tokens, collapsible desktop sidebar + mobile drawer + contextual bottom nav, reusable UI components (`Button`, `ConfirmDialog`, `StatusBadge`, `Pagination`, `FeedbackStates`, `Icons`), `useMasterFormShortcuts` (`F2`/`Esc`), HttpOnly cookie JWT (`HS256`, `iss`/`aud`, 8h TTL), `Origin` + `X-BillMitra-CSRF: 1` guard, `helmet`, rate limiting, `businesses` + `assets` (`sharp`) + `activity_logs` + `customers` + unified `items` (`Decimal128` rates, partial unique item codes) collections, standalone-MongoDB-safe recoverable provisioning (`User.provisioningKey`), and atomic status/revision CAS.
-- **Still proposed (NOT implemented):** Shared document engine/GST/numbering/templates, dashboards, email/WhatsApp integrations, deployment.
+**As-built note (28 December 2026 — after Phase 5):**
+- **Implemented:** Modular monolith (`client/` + `server/`), React Router v7, `ThemeProvider`, `AuthProvider`, local Tailwind CSS v4 + `@fontsource/poppins`, HttpOnly cookie JWT (`HS256`), CSRF/Origin guard, `helmet`, rate limiting, `businesses` (additive tax config) + `assets` (`sharp`) + `activity_logs` + `customers` + `items` (additive optional tax defaults) + `documents` + `document_sequences`, pure `decimal.js` `INR_LINE_V1` calculator, Indian FY (`Asia/Kolkata`) numbering, and standalone-safe 5-stage recoverable issuance behind Phase 6 template feature gate.
+- **Still proposed (NOT implemented):** Template registry/renderer (Phase 6), invoice/quotation/challan UIs, document history, PDF/print/WhatsApp/email, dashboards, deployment.
 - **Known limitation:** On standalone MongoDB (without replica-set transactions), non-provisioning admin mutations return `auditRecorded: false` if `ActivityLog.create` fails after the primary write; full atomic audit guarantees require replica-set transactions (standard on Atlas) or a future approved pending-audit/outbox mechanism.
 
 ## Architecture

@@ -1,9 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError } from '../../../services/api';
 import {
+  GST_RATE_SUGGESTIONS,
+  ITEM_TAX_CLASSIFICATION_OPTIONS,
   ITEM_TYPE_OPTIONS,
   MAX_ITEM_RATE_STRING,
   UNIT_SUGGESTIONS,
+  type ItemTaxClassification,
   type ItemType,
 } from '../../../constants/master';
 import { Button } from '../../../components/ui/Button';
@@ -55,6 +58,15 @@ export const ItemForm: React.FC<ItemFormProps> = ({
   const [unit, setUnit] = useState(initialItem?.unit ?? '');
   const [defaultRate, setDefaultRate] = useState(initialItem?.defaultRate ?? '');
   const [hsnSacCode, setHsnSacCode] = useState(initialItem?.hsnSacCode ?? '');
+  const [taxClassification, setTaxClassification] = useState<ItemTaxClassification | ''>(
+    initialItem?.taxClassification ?? ''
+  );
+  const [defaultGstRate, setDefaultGstRate] = useState(initialItem?.defaultGstRate ?? '');
+  const [priceIncludesGst, setPriceIncludesGst] = useState<'unset' | 'exclusive' | 'inclusive'>(() => {
+    if (initialItem?.priceIncludesGst === true) return 'inclusive';
+    if (initialItem?.priceIncludesGst === false) return 'exclusive';
+    return 'unset';
+  });
 
   const [isSaving, setIsSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
@@ -76,13 +88,44 @@ export const ItemForm: React.FC<ItemFormProps> = ({
         unit: initialItem?.unit ?? '',
         defaultRate: initialItem?.defaultRate ?? '',
         hsnSacCode: initialItem?.hsnSacCode ?? '',
+        taxClassification: initialItem?.taxClassification ?? '',
+        defaultGstRate: initialItem?.defaultGstRate ?? '',
+        priceIncludesGst:
+          initialItem?.priceIncludesGst === true
+            ? 'inclusive'
+            : initialItem?.priceIncludesGst === false
+              ? 'exclusive'
+              : 'unset',
       }),
     [initialItem]
   );
 
   const currentSnapshot = useMemo(
-    () => JSON.stringify({ type, name, code, description, unit, defaultRate, hsnSacCode }),
-    [type, name, code, description, unit, defaultRate, hsnSacCode]
+    () =>
+      JSON.stringify({
+        type,
+        name,
+        code,
+        description,
+        unit,
+        defaultRate,
+        hsnSacCode,
+        taxClassification,
+        defaultGstRate,
+        priceIncludesGst,
+      }),
+    [
+      type,
+      name,
+      code,
+      description,
+      unit,
+      defaultRate,
+      hsnSacCode,
+      taxClassification,
+      defaultGstRate,
+      priceIncludesGst,
+    ]
   );
 
   const isDirty = currentSnapshot !== initialSnapshot;
@@ -127,6 +170,18 @@ export const ItemForm: React.FC<ItemFormProps> = ({
     if (trimmedHsn && !/^[0-9]{1,16}$/.test(trimmedHsn)) {
       errors.hsnSacCode = 'HSN/SAC code must contain digits only (max 16 digits).';
     }
+    const trimmedGst = defaultGstRate.trim();
+    if (trimmedGst !== '') {
+      if (!/^\d+(?:\.\d{1,2})?$/.test(trimmedGst) || Number(trimmedGst) > 100) {
+        errors.defaultGstRate = 'Enter a non-negative GST rate (0–100, max 2 decimals).';
+      } else if (
+        taxClassification !== '' &&
+        taxClassification !== 'taxable' &&
+        Number(trimmedGst) > 0
+      ) {
+        errors.defaultGstRate = 'Remove GST rate for non-taxable classifications.';
+      }
+    }
 
     if (Object.keys(errors).length > 0) {
       setFieldErrors(errors);
@@ -146,6 +201,10 @@ export const ItemForm: React.FC<ItemFormProps> = ({
         unit: unit.trim(),
         defaultRate: defaultRate.trim() === '' ? null : defaultRate.trim(),
         hsnSacCode: trimmedHsn,
+        taxClassification: taxClassification === '' ? null : taxClassification,
+        defaultGstRate: trimmedGst === '' ? null : trimmedGst,
+        priceIncludesGst:
+          priceIncludesGst === 'unset' ? null : priceIncludesGst === 'inclusive',
         ...(mode === 'edit' && initialItem
           ? { expectedRevision: initialItem.revision }
           : {}),
@@ -179,6 +238,9 @@ export const ItemForm: React.FC<ItemFormProps> = ({
     unit,
     defaultRate,
     hsnSacCode,
+    taxClassification,
+    defaultGstRate,
+    priceIncludesGst,
     mode,
     initialItem,
     onSubmit,
@@ -373,9 +435,85 @@ export const ItemForm: React.FC<ItemFormProps> = ({
               />
               {fieldError('hsnSacCode') || (
                 <p id="hsn-help" className="mt-1 text-xs text-[var(--bm-text-muted)]">
-                  Leading zeroes are preserved. Tax rates and GST calculations are not configured in this phase.
+                  Leading zeroes are preserved. HSN/SAC does not automatically determine the GST rate.
                 </p>
               )}
+            </div>
+
+            <div className="md:col-span-2 border-t border-[var(--bm-border)] pt-4 space-y-4">
+              <div>
+                <h3 className="text-sm font-semibold text-[var(--bm-text)]">
+                  Optional Tax Defaults (For Future Documents)
+                </h3>
+                <p className="text-xs text-[var(--bm-text-muted)]">
+                  Leave blank if not configured. Blank never implies a 0% GST rate. Document
+                  issuance remains gated until Phase 6.
+                </p>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div>
+                  <label htmlFor="item-tax-classification" className={LABEL_CLASS}>
+                    Tax Classification
+                  </label>
+                  <select
+                    id="item-tax-classification"
+                    name="taxClassification"
+                    value={taxClassification}
+                    onChange={(e) =>
+                      setTaxClassification(e.target.value as ItemTaxClassification | '')
+                    }
+                    className={INPUT_CLASS}
+                  >
+                    <option value="">Not configured</option>
+                    {ITEM_TAX_CLASSIFICATION_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                  {fieldError('taxClassification')}
+                </div>
+                <div>
+                  <label htmlFor="item-default-gst-rate" className={LABEL_CLASS}>
+                    Default GST Rate (%)
+                  </label>
+                  <input
+                    id="item-default-gst-rate"
+                    name="defaultGstRate"
+                    type="text"
+                    inputMode="decimal"
+                    list="bm-gst-rate-suggestions"
+                    value={defaultGstRate}
+                    onChange={(e) => setDefaultGstRate(e.target.value)}
+                    placeholder="Blank or e.g. 18"
+                    className={INPUT_CLASS}
+                  />
+                  <datalist id="bm-gst-rate-suggestions">
+                    {GST_RATE_SUGGESTIONS.map((r) => (
+                      <option key={r} value={r} />
+                    ))}
+                  </datalist>
+                  {fieldError('defaultGstRate')}
+                </div>
+                <div>
+                  <label htmlFor="item-price-basis" className={LABEL_CLASS}>
+                    Default Rate Basis
+                  </label>
+                  <select
+                    id="item-price-basis"
+                    name="priceIncludesGst"
+                    value={priceIncludesGst}
+                    onChange={(e) =>
+                      setPriceIncludesGst(e.target.value as 'unset' | 'exclusive' | 'inclusive')
+                    }
+                    className={INPUT_CLASS}
+                  >
+                    <option value="unset">Not configured</option>
+                    <option value="exclusive">GST Exclusive</option>
+                    <option value="inclusive">GST Inclusive</option>
+                  </select>
+                </div>
+              </div>
             </div>
 
             <div className="md:col-span-2">

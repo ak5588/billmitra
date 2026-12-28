@@ -1,9 +1,9 @@
 # API contracts (Phase 1–2 implemented; Phase 4+ proposed)
 
 **As-built status (28 December 2026):**
-- **Implemented & tested:** `/api/v2/auth/{login,me,logout,password}` (`signup` returns `403 SIGNUP_DISABLED`), `/api/v2/admin/businesses` (list/create/get/`profile`/`owner`/`status`/`visibility`/`reset-password`/`assets`), `/api/v2/admin/activity`, `/api/v2/business/{context,profile}`, `/api/v2/assets/:id`, `/api/v2/customers` (`GET /`, `POST /`, `GET /:id`, `PATCH /:id`, `PATCH /:id/status` — no `DELETE`), `/api/v2/items` (`GET /`, `POST /`, `GET /:id`, `PATCH /:id`, `PATCH /:id/status` — no `DELETE`), plus `GET /` and `GET /health`.
+- **Implemented & tested:** `/api/v2/auth/{login,me,logout,password}` (`signup` returns `403 SIGNUP_DISABLED`), `/api/v2/admin/businesses` (list/create/get/`profile`/`owner`/`status`/`visibility`/`reset-password`/`assets`/`sequences` + `PUT /sequences/:type`), `/api/v2/admin/activity`, `/api/v2/business/{context,profile}`, `/api/v2/assets/:id`, `/api/v2/customers`, `/api/v2/items`, `/api/v2/documents` (`POST /calculate`, `POST /`, `GET /:id`, `PATCH /:id`, `DELETE /:id`, `POST /:id/issue` — real HTTP issuance returns `503 ISSUANCE_NOT_AVAILABLE` until Phase 6; `quotation`/`challan` return `403 DOCUMENT_TYPE_NOT_ENABLED`), plus `GET /` and `GET /health`.
 - **Disabled legacy routes:** `POST /auth/signup` (`403 SIGNUP_DISABLED`); `/invoice/*` (`403 LEGACY_MODULE_DISABLED` after full auth/role/business checks).
-- **Still proposed (NOT implemented):** `/api/v2/admin/dashboard`, `/api/v2/admin/templates*`, `/api/v2/dashboard`, `/api/v2/documents*`.
+- **Still proposed (NOT implemented):** `/api/v2/admin/dashboard`, `/api/v2/admin/templates*`, `/api/v2/dashboard`, `GET /documents` history list, `GET /documents/:id/{render,pdf}`, `POST /documents/:id/{cancel,duplicate,convert,email}`.
 - **Implemented CSRF/CORS/Session contract:** HttpOnly cookie (`__Host-billmitra_session` in prod, `billmitra_session` in dev, `SameSite=Lax`, 8h TTL, `HS256`), exact allowed `Origin` + `X-BillMitra-CSRF: 1` header on all state-changing requests, JSON `Content-Type` validation, `Idempotency-Key` allowed in CORS.
 - **Note on non-provisioning audit writes:** Admin mutation responses include `auditRecorded: boolean`; `business_created` is retry-recoverable via `Idempotency-Key` (`idempotencyKey: 'business_created:<businessId>'`).
 
@@ -55,11 +55,14 @@ All paths below under /api/v2 unless explicitly marked otherwise.
 | PATCH /items/:id | owner | **partial update** (omitted fields preserved; explicit `""`/`null` clears optionals, `code` clear unsets `normalizedCode`, `defaultRate: null` clears rate; `name`/`type` cannot be cleared) + mandatory `expectedRevision` -> `200`, `404`, `409 ARCHIVED_RECORD_LOCKED` / `REVISION_CONFLICT` / `DUPLICATE_ITEM_CODE` (**implemented Phase 4**) |
 | PATCH /items/:id/status | owner | `{ status: 'active'\|'archived', expectedRevision }` -> `200 { item }`; **no `DELETE` endpoint** (**implemented Phase 4**) |
 | GET /documents | owner | q/type/status/date/cursor -> summaries, not full snapshots |
-| POST /documents | owner | create draft with type/party/lines; idempotency key; 201 |
-| GET /documents/:id | owner | saved document + permitted render context; historical snapshots |
-| PATCH /documents/:id | owner | draft only, allowlisted changes plus expectedRevision |
-| POST /documents/:id/issue | owner | expectedRevision + Idempotency-Key; validates, freezes snapshot and assigns server number |
-| DELETE /documents/:id | owner | draft only if approved; 204 |
+| GET /admin/businesses/:id/sequences | admin | list configured FY sequences (**implemented Phase 5**) |
+| PUT /admin/businesses/:id/sequences/:type | admin | `{ prefix, startingNumber, financialYear?, expectedVersion? }` -> initial config locked after first reservation (**implemented Phase 5**) |
+| POST /documents/calculate | owner | preview calculation `INR_LINE_V1`; no number allocation or persistence (**implemented Phase 5**) |
+| POST /documents | owner | create `invoice` draft + optional `Idempotency-Key`; `quotation`/`challan` -> `403 DOCUMENT_TYPE_NOT_ENABLED` (**implemented Phase 5**) |
+| GET /documents/:id | owner | scoped draft/pending/issued record, `Cache-Control: no-store` (**implemented Phase 5**) |
+| PATCH /documents/:id | owner | draft-only partial update + mandatory `expectedRevision`; recalculates authoritative totals (**implemented Phase 5**) |
+| DELETE /documents/:id | owner | unreserved draft only + `expectedRevision`; atomic conditional delete; `204` (**implemented Phase 5**) |
+| POST /documents/:id/issue | owner | requires `Idempotency-Key` + `expectedRevision` for initial accept; returns `503 ISSUANCE_NOT_AVAILABLE` until Phase 6 template registry (**implemented & gated Phase 5**) |
 | POST /documents/:id/cancel | owner | issued document, approved reason/lifecycle; preserve record |
 | POST /documents/:id/duplicate | owner | optional approved refinement; new draft, new id/number later |
 | POST /documents/:id/convert | owner | optional approved quote/challan conversion; new invoice draft, linked reference |

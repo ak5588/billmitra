@@ -7,12 +7,13 @@ Full-stack invoice generator built with **React + TypeScript + Vite** (`client/`
 - **BillMitra V2 Phase 2 Admin & Tenant Isolation:** Super Admin business provisioning (standalone-safe idempotent + orphan-owner recovery), company profile config, visibility control, suspension/reactivation, password reset, `sharp`-compressed MongoDB branding assets, activity logs, read-only owner company profile, and strict business tenant isolation
 - **BillMitra V2 Phase 3 Frontend Shell & Design System:** React Router v7 protected routes with lazy loading, locally bundled Tailwind CSS v4 & Poppins fonts (zero styling/font CDN dependency), Navy/Blue light/dark/system themes, collapsible desktop sidebar, mobile drawer, contextual bottom nav, and reusable accessible UI primitives
 - **BillMitra V2 Phase 4 Master Data (`customers`, unified `items`):** Tenant-isolated Customer Master (structured billing/shipping addresses, advisory duplicate warning & confirmation, archive/restore only) and unified Products, Services & Job Work Catalog (optional case-insensitive unique code, unit suggestions + custom units, exact `Decimal128` default rate up to 4 decimals, optional leading-zero HSN/SAC, `F2`/`Esc` shortcuts, no `DELETE` routes)
+- **BillMitra V2 Phase 5 Unified Document Engine (`documents`, `document_sequences`):** Server-authoritative `decimal.js` `INR_LINE_V1` calculator (integer paise totals, GST excl/incl + non-GST, item-level discounts, `CGST`/`SGST`/`UTGST`/`IGST`), Indian FY (`Asia/Kolkata`) numbering w/ admin prefix & starting-number config, independent historical snapshots, standalone-safe 5-stage recoverable issuance behind Phase 6 template gate (`503 ISSUANCE_NOT_AVAILABLE`), optional item tax defaults & admin tax config UI
 - **Legacy V1 Invoice Module:** Source preserved on disk; routes return `403 LEGACY_MODULE_DISABLED` pending approved V2 document engine phases
 - Interactive local CLI scripts (`bootstrap:admin`, `list-users`, `reset-password`) with 15-character minimum password policy
 
 ## Technology Stack
 - **Client (`client/`):** React 19, TypeScript (`strict`), Vite 6, React Router v7, Tailwind CSS v4 (`@tailwindcss/vite`), `@fontsource/poppins`, `html2canvas`, legacy jsPDF (CDN)
-- **Server (`server/`):** Express 4, TypeScript (`strict`), Mongoose 7 / MongoDB, `bcryptjs`, `jsonwebtoken`, Puppeteer
+- **Server (`server/`):** Express 4, TypeScript (`strict`), Mongoose 7 / MongoDB, `decimal.js`, `sharp`, `bcryptjs`, `jsonwebtoken`, `helmet`, `express-rate-limit`, Puppeteer (legacy)
 - **Root orchestration:** npm scripts + `concurrently`
 
 ## Project Structure

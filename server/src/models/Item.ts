@@ -1,5 +1,5 @@
 import { Schema, model, Types } from 'mongoose';
-import type { ItemType } from '../types/master';
+import type { ItemTaxClassification, ItemType } from '../types/master';
 
 export interface IItem {
   businessId: Types.ObjectId;
@@ -12,6 +12,10 @@ export interface IItem {
   unit: string;
   defaultRate: Types.Decimal128 | null;
   hsnSacCode: string;
+  /** Optional Phase 5 additive tax defaults; null NEVER implies an approved 0% rate. */
+  taxClassification?: ItemTaxClassification | null;
+  defaultGstRate?: Types.Decimal128 | null;
+  priceIncludesGst?: boolean | null;
   active: boolean;
   revision: number;
   createdAt?: Date;
@@ -40,6 +44,13 @@ const itemSchema = new Schema<IItem>(
     unit: { type: String, trim: true, default: '', maxlength: 30 },
     defaultRate: { type: Schema.Types.Decimal128, default: null },
     hsnSacCode: { type: String, trim: true, default: '', maxlength: 16 },
+    taxClassification: {
+      type: String,
+      enum: ['taxable', 'non_gst', 'exempt', 'nil_rated', 'zero_rated', null],
+      default: null,
+    },
+    defaultGstRate: { type: Schema.Types.Decimal128, default: null },
+    priceIncludesGst: { type: Boolean, default: null },
     active: { type: Boolean, default: true, required: true },
     revision: { type: Number, default: 0, min: 0, required: true },
   },

@@ -1,4 +1,10 @@
 export type ItemType = 'product' | 'service' | 'job_work';
+export type ItemTaxClassification =
+  | 'taxable'
+  | 'non_gst'
+  | 'exempt'
+  | 'nil_rated'
+  | 'zero_rated';
 export type MasterStatusFilter = 'active' | 'archived' | 'all';
 
 export interface MasterAddress {
@@ -49,6 +55,9 @@ export interface ItemDTO {
   unit: string;
   defaultRate: string | null;
   hsnSacCode: string;
+  taxClassification: ItemTaxClassification | null;
+  defaultGstRate: string | null;
+  priceIncludesGst: boolean | null;
   active: boolean;
   revision: number;
   createdAt: string;

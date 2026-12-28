@@ -22,13 +22,13 @@
 | ID | Proposal | Gate |
 |---|---|---|
 | P01 | Modular monolith; one shared app/API/DB; tenant-scope by businessId and one unique owner relationship. | **Approved & implemented (Phase 1–2)** |
-| P02 | Add separate V2 documents collection; preserve legacy invoices read-only until controlled migration; never recalculate legacy totals. | Phase 0/5 |
+| P02 | Add separate V2 documents collection; preserve legacy invoices read-only until controlled migration; never recalculate legacy totals. | **V2 `documents` collection implemented (Phase 5)**; legacy migration deferred |
 | P03 | New V2 /api/v2 routes; keep safe legacy routes during transition, retire public signup and URL tokens. No API drift without compatibility plan. | **Approved & implemented (Phase 1)** |
 | P04 | Authenticated session via secure HttpOnly cookie with server-checked role, account and authVersion (JWT), CSRF protection; no URL tokens. | **Approved & implemented (Phase 1)** |
 | P05 | Versioned admin-maintained templates (known renderer keys/config; not arbitrary executable code), immutable branding asset versions and snapshot on issuance. | Phase 5/6 |
-| P06 | Draft may edit; issuance is explicit/idempotent; finalized document immutable, correction/cancel workflow not destructive. Draft has no issued number. | Phase 5 |
-| P07 | Server atomic per-business/per-type sequence, financial-year format optionally configurable; date/number rules approved before implementation. | Phase 5 |
-| P08 | Decimal arithmetic with exact minor-unit totals, single tested calculation contract, item-level tax class/rate and inclusive/exclusive tax; validate GST compliance independently. | Phase 5 |
+| P06 | Draft may edit; issuance is explicit/idempotent; finalized document immutable, correction/cancel workflow not destructive. Draft has no issued number. | **Draft/issued lifecycle implemented (Phase 5)**; correction/cancel deferred |
+| P07 | Server atomic per-business/per-type sequence, financial-year format optionally configurable; date/number rules approved before implementation. | **FY numbering & standalone-safe reservation implemented (Phase 5)** |
+| P08 | Decimal arithmetic with exact minor-unit totals, single tested calculation contract, item-level tax class/rate and inclusive/exclusive tax; validate GST compliance independently. | **Engine `INR_LINE_V1` implemented (Phase 5)**; qualified GST review required before production |
 | P09 | PDF engine benchmark; preferably structured output with readable text, consistent preview/print/download, no permanent files; keep current renderer until replacement tests pass. | Phase 5/6 |
 | P10 | Optional bounded HTTP email adapter; free-tier only when approved; native/manual fallback. Browser print dialog; no QZ Tray initially. | Phase 10 |
 | P11 | Add URL router, responsive shell, local bundled styling/fonts, reusable form/search/dialog primitives; keep native state unless real complexity justifies library. | **Approved & implemented (Phase 3)** |
@@ -37,7 +37,7 @@
 | P14 | Admin activity records for provisioning, visibility, assignment, reset and suspension only; no secret values or unrestricted financial access. | **Approved & implemented (Phase 2)** |
 | P15 | Versioned compressed image assets persisted once in MongoDB initially, or storage-neutral adapter if needed. No external URL fetch in renderer. | **Approved & implemented (Phase 2)** |
 | P16 | Admin can recover/reset owner password through authenticated flow with temporary password/forced change; no plaintext storage or public reset initially. | **Approved & implemented (Phase 2)** |
-| P17 | For V2 hard-delete drafts only, archive master records, preserve issued documents and cancellation reasons; financial/tax review before release. | **Master archival approved & implemented (Phase 4)**; document lifecycle/cancellation deferred to Phase 5 |
+| P17 | For V2 hard-delete drafts only, archive master records, preserve issued documents and cancellation reasons; financial/tax review before release. | **Master archival (Phase 4) & pre-intent draft deletion (Phase 5) approved & implemented**; cancellation workflow deferred |
 
 ## Open decisions (owner review)
 | ID | Question | Recommended direction / risk |
@@ -104,3 +104,16 @@
   - **Forms & keyboard shortcuts:** Dedicated URL-based responsive pages; `F2` to save, `Escape` to safely cancel, native keyboard navigation.
   - **Excel import/export:** Deferred until core billing features are complete.
   - **Zero new dependencies** added in Phase 4.
+
+## Recorded approvals (28 December 2026 — Phase 5 authorization)
+- **Approved by:** Project owner (explicit Phase 5 prompt; owner confirmed *"All Phase 4 final reliability verification and manual browser tests passed successfully."*).
+- **Approved portions (`P02`, `P06`, `P07`, `P08`, `P17`, `O02`, `O03` partial):**
+  - Unified V2 `documents` & `document_sequences` collections; single engine for invoice/quotation/challan (only invoice draft/calculation workflows enabled in Phase 5).
+  - Ordinary domestic GST (regular GST-registered supplier only, inclusive & exclusive modes) and approved non-GST commercial invoices. Special regimes (composition, bill of supply, export/SEZ, zero-rated, RCM, cess) deferred.
+  - Optional item-level tax defaults (`taxClassification`, `defaultGstRate`, `priceIncludesGst`) with validated transaction overrides.
+  - Item-level percentage and fixed discounts only; overall/post-supply discounts deferred.
+  - Server-authoritative `decimal.js` arithmetic (`INR_LINE_V1`) + integer paise totals; two-decimal totals with no automatic whole-rupee round-off.
+  - Indian financial-year (`Asia/Kolkata`, April–March) numbering with admin-controlled prefix (`1..4` uppercase alphanumeric) and starting number (`1..99999`), locked after first reservation, `<= 16` chars (Rule 46(b)).
+  - Current India business date captured at acceptance (no owner backdating/future dating).
+  - Saved or one-time customer & saved or manual lines; editable drafts + immutable issued records; draft deletion only prior to accepted issuance intent; standalone-safe durable reservation & recovery.
+- **Still deferred/unapproved:** Template registry/renderer (`P05`, `P09`, `O06`), statutory corrections/cancellations, legacy migration, special tax regimes, production GST compliance sign-off.

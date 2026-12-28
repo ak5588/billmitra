@@ -13,6 +13,10 @@ import {
   postAdminResetOwnerPassword,
   postAdminUploadAsset,
 } from '../../controllers/adminController';
+import {
+  configureAdminBusinessSequenceHandler,
+  listAdminBusinessSequencesHandler,
+} from '../../controllers/documentController';
 
 export function createV2AdminRouter(config: AppConfig = env) {
   const router = Router();
@@ -29,6 +33,8 @@ export function createV2AdminRouter(config: AppConfig = env) {
   router.patch('/businesses/:id/visibility', patchAdminBusinessVisibility);
   router.post('/businesses/:id/reset-password', postAdminResetOwnerPassword);
   router.post('/businesses/:id/assets', postAdminUploadAsset);
+  router.get('/businesses/:id/sequences', listAdminBusinessSequencesHandler);
+  router.put('/businesses/:id/sequences/:type', configureAdminBusinessSequenceHandler);
   router.get('/activity', getAdminActivity);
 
   return router;

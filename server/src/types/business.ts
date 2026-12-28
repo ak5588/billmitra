@@ -1,5 +1,6 @@
 export type BusinessStatus = 'provisioning' | 'active' | 'suspended';
 export type TaxMode = 'gst' | 'non_gst';
+export type RegistrationCategory = 'unregistered' | 'regular_gst' | 'composition';
 export type AssetKind = 'logo' | 'signature' | 'stamp' | 'payment_qr';
 export type AllowedAssetMime = 'image/png' | 'image/jpeg' | 'image/webp';
 
@@ -11,7 +12,8 @@ export type ActivityAction =
   | 'business_reactivated'
   | 'owner_password_reset'
   | 'visibility_updated'
-  | 'branding_asset_updated';
+  | 'branding_asset_updated'
+  | 'document_sequence_configured';
 
 export interface CompanyProfileInput {
   name: string;
@@ -36,6 +38,10 @@ export interface CompanyProfileInput {
     gstin?: string;
     pan?: string;
     defaultTaxMode?: TaxMode;
+    registrationCategory?: RegistrationCategory | null;
+    registrationStateCode?: string;
+    permittedTaxModes?: TaxMode[];
+    permittedGstRates?: string[];
   };
   banking?: {
     bankName?: string;

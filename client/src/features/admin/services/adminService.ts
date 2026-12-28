@@ -9,6 +9,8 @@ import type {
   CompanyDetails,
   CreateBusinessPayload,
   DocumentDefaults,
+  DocumentSequenceDTO,
+  DocumentType,
   PaginatedResponse,
 } from '../types';
 
@@ -124,6 +126,27 @@ export const adminService = {
       body: JSON.stringify({ kind, dataUrl }),
       timeoutMs: 30000,
     });
+  },
+
+  listSequences(businessId: string) {
+    return apiRequest<{ sequences: DocumentSequenceDTO[] }>(
+      `/api/v2/admin/businesses/${businessId}/sequences`,
+      { method: 'GET' }
+    );
+  },
+
+  configureSequence(
+    businessId: string,
+    documentType: DocumentType,
+    body: { prefix: string; startingNumber: number; financialYear?: string; expectedVersion?: number }
+  ) {
+    return apiRequest<{ sequence: DocumentSequenceDTO; auditRecorded: boolean }>(
+      `/api/v2/admin/businesses/${businessId}/sequences/${documentType}`,
+      {
+        method: 'PUT',
+        body: JSON.stringify(body),
+      }
+    );
   },
 
   listActivity(

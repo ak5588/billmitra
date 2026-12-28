@@ -1,10 +1,23 @@
 import mongoose from 'mongoose';
 import { HttpError } from '../utils/httpError';
 import { parseOptionalRateDecimal } from '../utils/decimal';
+import { parseExactDecimalString } from '../domain/documents/calculation/decimal';
 import { escapeRegex } from './businessValidator';
-import type { ItemType, MasterAddress, MasterStatusFilter } from '../types/master';
+import type {
+  ItemTaxClassification,
+  ItemType,
+  MasterAddress,
+  MasterStatusFilter,
+} from '../types/master';
 
 const VALID_ITEM_TYPES = new Set<ItemType>(['product', 'service', 'job_work']);
+const VALID_ITEM_TAX_CLASSIFICATIONS = new Set<ItemTaxClassification>([
+  'taxable',
+  'non_gst',
+  'exempt',
+  'nil_rated',
+  'zero_rated',
+]);
 const VALID_STATUS_FILTERS = new Set<MasterStatusFilter>(['active', 'archived', 'all']);
 const OPTIONAL_EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const GSTIN_REGEX = /^[0-9A-Z]{15}$/;
@@ -63,6 +76,9 @@ const ALLOWED_ITEM_KEYS = new Set([
   'unit',
   'defaultRate',
   'hsnSacCode',
+  'taxClassification',
+  'defaultGstRate',
+  'priceIncludesGst',
   'expectedRevision',
 ]);
 
@@ -476,6 +492,64 @@ export function validateCustomerPatchInput(rawBody: unknown): ValidatedCustomerP
   return patch;
 }
 
+function parseOptionalGstRateDecimal(raw: unknown): mongoose.Types.Decimal128 | null {
+  if (raw === undefined || raw === null) return null;
+  if (typeof raw === 'string' && raw.trim() === '') return null;
+  try {
+    const parsed = parseExactDecimalString(raw, {
+      field: 'defaultGstRate',
+      maxDecimals: 2,
+      maxValue: '100',
+      allowZero: true,
+    });
+    return mongoose.Types.Decimal128.fromString(parsed.canonical);
+  } catch (err) {
+    throw new HttpError(
+      400,
+      err instanceof Error ? err.message : 'Invalid default GST rate.',
+      'VALIDATION_ERROR',
+      { defaultGstRate: 'Enter a decimal string between 0 and 100 (max 2 decimals).' }
+    );
+  }
+}
+
+function parseOptionalTaxClassification(raw: unknown): ItemTaxClassification | null {
+  if (raw === undefined || raw === null || raw === '') return null;
+  if (
+    typeof raw !== 'string' ||
+    !VALID_ITEM_TAX_CLASSIFICATIONS.has(raw as ItemTaxClassification)
+  ) {
+    throw new HttpError(
+      400,
+      'Invalid taxClassification value.',
+      'VALIDATION_ERROR',
+      { taxClassification: 'Select a supported tax classification or leave blank.' }
+    );
+  }
+  return raw as ItemTaxClassification;
+}
+
+function assertCompatibleItemTaxDefaults(
+  taxClassification: ItemTaxClassification | null,
+  defaultGstRate: mongoose.Types.Decimal128 | null
+): void {
+  if (
+    defaultGstRate !== null &&
+    taxClassification !== null &&
+    taxClassification !== 'taxable'
+  ) {
+    const rateNum = Number(defaultGstRate.toString());
+    if (rateNum > 0) {
+      throw new HttpError(
+        400,
+        `Non-zero defaultGstRate is not allowed for taxClassification "${taxClassification}".`,
+        'VALIDATION_ERROR',
+        { defaultGstRate: 'Remove GST rate for non-taxable classifications.' }
+      );
+    }
+  }
+}
+
 export interface ValidatedItemPayload {
   type: ItemType;
   name: string;
@@ -484,6 +558,9 @@ export interface ValidatedItemPayload {
   unit: string;
   defaultRate: mongoose.Types.Decimal128 | null;
   hsnSacCode: string;
+  taxClassification: ItemTaxClassification | null;
+  defaultGstRate: mongoose.Types.Decimal128 | null;
+  priceIncludesGst: boolean | null;
 }
 
 export interface ValidatedItemPatchPayload {
@@ -495,6 +572,12 @@ export interface ValidatedItemPatchPayload {
   defaultRate?: mongoose.Types.Decimal128 | null;
   hasDefaultRate: boolean;
   hsnSacCode?: string;
+  taxClassification?: ItemTaxClassification | null;
+  hasTaxClassification: boolean;
+  defaultGstRate?: mongoose.Types.Decimal128 | null;
+  hasDefaultGstRate: boolean;
+  priceIncludesGst?: boolean | null;
+  hasPriceIncludesGst: boolean;
   expectedRevision: number;
 }
 
@@ -534,6 +617,19 @@ export function validateItemCreateInput(rawBody: unknown): ValidatedItemPayload 
     );
   }
 
+  const taxClassification = parseOptionalTaxClassification(body.taxClassification);
+  const defaultGstRate = parseOptionalGstRateDecimal(body.defaultGstRate);
+  assertCompatibleItemTaxDefaults(taxClassification, defaultGstRate);
+  let priceIncludesGst: boolean | null = null;
+  if (body.priceIncludesGst !== undefined && body.priceIncludesGst !== null) {
+    if (typeof body.priceIncludesGst !== 'boolean') {
+      throw new HttpError(400, 'priceIncludesGst must be a boolean or null.', 'VALIDATION_ERROR', {
+        priceIncludesGst: 'Invalid value.',
+      });
+    }
+    priceIncludesGst = body.priceIncludesGst;
+  }
+
   return {
     type: rawType as ItemType,
     name,
@@ -542,6 +638,9 @@ export function validateItemCreateInput(rawBody: unknown): ValidatedItemPayload 
     unit,
     defaultRate,
     hsnSacCode,
+    taxClassification,
+    defaultGstRate,
+    priceIncludesGst,
   };
 }
 
@@ -552,6 +651,9 @@ export function validateItemPatchInput(rawBody: unknown): ValidatedItemPatchPayl
   const expectedRevision = parseRequiredExpectedRevision(body.expectedRevision);
   const patch: ValidatedItemPatchPayload = {
     hasDefaultRate: false,
+    hasTaxClassification: false,
+    hasDefaultGstRate: false,
+    hasPriceIncludesGst: false,
     expectedRevision,
   };
   let fieldCount = 0;
@@ -613,6 +715,33 @@ export function validateItemPatchInput(rawBody: unknown): ValidatedItemPatchPayl
     }
     patch.hsnSacCode = hsnSacCode;
     fieldCount++;
+  }
+
+  if (hasOwn(body, 'taxClassification') && body.taxClassification !== undefined) {
+    patch.hasTaxClassification = true;
+    patch.taxClassification = parseOptionalTaxClassification(body.taxClassification);
+    fieldCount++;
+  }
+
+  if (hasOwn(body, 'defaultGstRate') && body.defaultGstRate !== undefined) {
+    patch.hasDefaultGstRate = true;
+    patch.defaultGstRate = parseOptionalGstRateDecimal(body.defaultGstRate);
+    fieldCount++;
+  }
+
+  if (hasOwn(body, 'priceIncludesGst') && body.priceIncludesGst !== undefined) {
+    if (body.priceIncludesGst !== null && typeof body.priceIncludesGst !== 'boolean') {
+      throw new HttpError(400, 'priceIncludesGst must be a boolean or null.', 'VALIDATION_ERROR', {
+        priceIncludesGst: 'Invalid value.',
+      });
+    }
+    patch.hasPriceIncludesGst = true;
+    patch.priceIncludesGst = body.priceIncludesGst;
+    fieldCount++;
+  }
+
+  if (patch.hasTaxClassification && patch.hasDefaultGstRate) {
+    assertCompatibleItemTaxDefaults(patch.taxClassification ?? null, patch.defaultGstRate ?? null);
   }
 
   if (fieldCount === 0) {

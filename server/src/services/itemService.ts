@@ -48,6 +48,9 @@ function toItemDTO(doc: IItem & { _id: Types.ObjectId }): ItemDTO {
     unit: doc.unit || '',
     defaultRate: serializeDecimal128(doc.defaultRate),
     hsnSacCode: doc.hsnSacCode || '',
+    taxClassification: doc.taxClassification ?? null,
+    defaultGstRate: serializeDecimal128(doc.defaultGstRate),
+    priceIncludesGst: doc.priceIncludesGst ?? null,
     active: Boolean(doc.active),
     revision: doc.revision,
     createdAt: doc.createdAt ? new Date(doc.createdAt).toISOString() : '',
@@ -133,6 +136,9 @@ export async function createItem(
       unit: payload.unit,
       defaultRate: payload.defaultRate,
       hsnSacCode: payload.hsnSacCode,
+      taxClassification: payload.taxClassification,
+      defaultGstRate: payload.defaultGstRate,
+      priceIncludesGst: payload.priceIncludesGst,
       active: true,
       revision: 0,
     });
@@ -183,6 +189,53 @@ export async function updateItem(
   }
   if (patch.hsnSacCode !== undefined) {
     setFields.hsnSacCode = patch.hsnSacCode;
+  }
+  if (patch.hasTaxClassification) {
+    setFields.taxClassification = patch.taxClassification ?? null;
+  }
+  if (patch.hasDefaultGstRate) {
+    setFields.defaultGstRate = patch.defaultGstRate ?? null;
+  }
+  if (patch.hasPriceIncludesGst) {
+    setFields.priceIncludesGst = patch.priceIncludesGst ?? null;
+  }
+
+  // Validate compatibility of effective merged tax defaults when only one field is patched.
+  if (patch.hasTaxClassification !== patch.hasDefaultGstRate) {
+    const existing = await Item.findOne({ _id: iId, businessId: bId })
+      .select('active revision taxClassification defaultGstRate')
+      .lean();
+    if (!existing) {
+      throw new HttpError(404, 'Item not found.', 'NOT_FOUND');
+    }
+    if (!existing.active) {
+      throw new HttpError(
+        409,
+        'Archived items cannot be edited. Restore the item first.',
+        'ARCHIVED_RECORD_LOCKED'
+      );
+    }
+    if (existing.revision !== patch.expectedRevision) {
+      throw new HttpError(
+        409,
+        'This item was updated by another request. Reload the latest version before saving.',
+        'REVISION_CONFLICT'
+      );
+    }
+    const effectiveClass = patch.hasTaxClassification
+      ? (patch.taxClassification ?? null)
+      : (existing.taxClassification ?? null);
+    const effectiveRateStr = patch.hasDefaultGstRate
+      ? serializeDecimal128(patch.defaultGstRate)
+      : serializeDecimal128(existing.defaultGstRate);
+    if (effectiveClass && effectiveClass !== 'taxable' && effectiveRateStr && Number(effectiveRateStr) > 0) {
+      throw new HttpError(
+        400,
+        `Non-zero defaultGstRate is not allowed for taxClassification "${effectiveClass}".`,
+        'VALIDATION_ERROR',
+        { defaultGstRate: 'Remove GST rate for non-taxable classifications.' }
+      );
+    }
   }
 
   const updateDoc: Record<string, unknown> = {

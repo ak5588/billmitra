@@ -13,10 +13,14 @@ import { createV2BusinessRouter } from './routes/v2/business';
 import { createV2AssetsRouter } from './routes/v2/assets';
 import { createV2CustomersRouter } from './routes/v2/customers';
 import { createV2ItemsRouter } from './routes/v2/items';
+import { createV2DocumentsRouter } from './routes/v2/documents';
 import { createLegacyInvoiceRouter } from './routes/invoice';
+import type { IssuanceDependencies } from './types/document';
 
 export interface CreateAppOptions {
   config?: AppConfig;
+  /** Internal server/test-only seam. Never populated from HTTP requests. */
+  issuanceDeps?: IssuanceDependencies;
   configureRoutes?: (app: express.Express, config: AppConfig) => void;
 }
 
@@ -78,6 +82,7 @@ export function createApp(options: CreateAppOptions = {}) {
   app.use('/api/v2/assets', createV2AssetsRouter(config));
   app.use('/api/v2/customers', createV2CustomersRouter(config));
   app.use('/api/v2/items', createV2ItemsRouter(config));
+  app.use('/api/v2/documents', createV2DocumentsRouter(config, options.issuanceDeps));
 
   // Hardened legacy routes (no signup, no query tokens, no Bearer bypass, legacy invoices disabled)
   app.use('/auth', createLegacyAuthRouter(config));

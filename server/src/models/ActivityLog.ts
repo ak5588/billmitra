@@ -27,6 +27,7 @@ const activityLogSchema = new Schema<IActivityLog>(
         'owner_password_reset',
         'visibility_updated',
         'branding_asset_updated',
+        'document_sequence_configured',
       ],
       required: true,
     },

@@ -1,4 +1,4 @@
-import type { ItemType } from '../../../constants/master';
+import type { ItemTaxClassification, ItemType } from '../../../constants/master';
 import type { MasterPagination } from '../../customers/types';
 
 export interface ItemDTO {
@@ -11,6 +11,9 @@ export interface ItemDTO {
   unit: string;
   defaultRate: string | null;
   hsnSacCode: string;
+  taxClassification: ItemTaxClassification | null;
+  defaultGstRate: string | null;
+  priceIncludesGst: boolean | null;
   active: boolean;
   revision: number;
   createdAt: string;
@@ -25,6 +28,9 @@ export interface ItemInput {
   unit: string;
   defaultRate: string | null;
   hsnSacCode: string;
+  taxClassification: ItemTaxClassification | null;
+  defaultGstRate: string | null;
+  priceIncludesGst: boolean | null;
   expectedRevision?: number;
 }
 

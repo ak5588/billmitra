@@ -1,8 +1,8 @@
 # Database design V2 — proposed, approval required before schema changes
 
-**As-built update (28 December 2026 — after Phase 4 implementation):**
-- **Implemented collections:** `users` (additive V2 fields + `unique_single_super_admin` + sparse unique `unique_user_provisioning_key`), `businesses`, `assets`, `activity_logs`, `customers`, `items`, plus preserved legacy `invoices` (untouched).
-- **Still proposed (NOT implemented):** `documents`, `templates`, `document_sequences`.
+**As-built update (28 December 2026 — after Phase 5 implementation):**
+- **Implemented collections:** `users` (additive V2 fields + `unique_single_super_admin` + sparse unique `unique_user_provisioning_key`), `businesses` (additive `company.tax.{registrationCategory,registrationStateCode,permittedTaxModes,permittedGstRates}`), `assets`, `activity_logs` (includes `document_sequence_configured`), `customers`, `items` (additive optional `taxClassification`, `defaultGstRate`, `priceIncludesGst`), `documents`, `document_sequences`, plus preserved legacy `invoices` (untouched).
+- **Still proposed (NOT implemented):** `templates`.
 - Local dev MongoDB is verified **standalone** (`setName: null`, transactions unavailable); multi-record provisioning uses the idempotent, fail-closed, recoverable state machine documented below.
 
 MongoDB Atlas + Mongoose. Continue existing users and invoices. Do not rename/drop existing fields or collections. Explicit collection names, schema versions, references and migrations are reviewed in Phase 0/1/5. Data example types below are conceptual, not committed Mongoose definitions. Use ObjectId for references, UTC Date timestamps, validated YYYY-MM-DD document dates in India business timezone, normalized strings, exact decimal inputs and integer paise totals (or reviewed equivalent Decimal128 representation). Do not mix float and minor units without a conversion contract.

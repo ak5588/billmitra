@@ -39,7 +39,7 @@
   - Accepts plain non-negative decimal strings with 0–4 fractional places up to `999999999.9999`.
   - Rejects negative values, scientific notation (`1e3`), non-finite values, >4 fractional digits, JSON numbers (forces string contract), and values exceeding `999999999.9999`.
   - Zero automatic rounding or truncation.
-- **GST boundary:** `hsnSacCode` stores optional digits-only string preserving leading zeroes. GST rates, inclusive/exclusive handling, HSN lookups, and tax calculations are **out of scope** and deferred to Phase 5.
+- **GST boundary (updated Phase 5):** `hsnSacCode` stores optional digits-only string preserving leading zeroes (does not auto-determine GST rate). Optional additive tax defaults (`taxClassification`, `defaultGstRate`, `priceIncludesGst`) were added in Phase 5 (`null` = not configured, never implies `0%`); non-zero rates on non-taxable classifications are rejected. Authoritative tax calculations live exclusively in the server domain engine (`server/src/domain/documents/calculation/`).
 
 ## 4. Client Keyboard Shortcuts (`useMasterFormShortcuts`)
 - Scoped exclusively to active `CustomerForm` and `ItemForm` pages.

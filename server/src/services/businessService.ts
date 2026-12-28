@@ -69,6 +69,14 @@ function serializeAdminBusiness(business: any, owner: any) {
         gstin: business.company?.tax?.gstin || '',
         pan: business.company?.tax?.pan || '',
         defaultTaxMode: business.company?.tax?.defaultTaxMode || 'non_gst',
+        registrationCategory: business.company?.tax?.registrationCategory ?? null,
+        registrationStateCode: business.company?.tax?.registrationStateCode || '',
+        permittedTaxModes: Array.isArray(business.company?.tax?.permittedTaxModes)
+          ? business.company.tax.permittedTaxModes
+          : [],
+        permittedGstRates: Array.isArray(business.company?.tax?.permittedGstRates)
+          ? business.company.tax.permittedGstRates
+          : [],
       },
       banking: {
         bankName: business.company?.banking?.bankName || '',
@@ -130,6 +138,14 @@ function serializeOwnerProfile(business: any) {
         gstin: business.company?.tax?.gstin || '',
         pan: business.company?.tax?.pan || '',
         defaultTaxMode: business.company?.tax?.defaultTaxMode || 'non_gst',
+        registrationCategory: business.company?.tax?.registrationCategory ?? null,
+        registrationStateCode: business.company?.tax?.registrationStateCode || '',
+        permittedTaxModes: Array.isArray(business.company?.tax?.permittedTaxModes)
+          ? business.company.tax.permittedTaxModes
+          : [],
+        permittedGstRates: Array.isArray(business.company?.tax?.permittedGstRates)
+          ? business.company.tax.permittedGstRates
+          : [],
       },
       banking: {
         bankName: business.company?.banking?.bankName || '',
@@ -176,6 +192,10 @@ function buildCompanyDocument(company: CompanyProfileInput) {
       gstin: company.tax?.gstin || '',
       pan: company.tax?.pan || '',
       defaultTaxMode: company.tax?.defaultTaxMode || 'non_gst',
+      registrationCategory: company.tax?.registrationCategory ?? null,
+      registrationStateCode: company.tax?.registrationStateCode || '',
+      permittedTaxModes: company.tax?.permittedTaxModes ?? [],
+      permittedGstRates: company.tax?.permittedGstRates ?? [],
     },
     banking: {
       bankName: company.banking?.bankName || '',
@@ -579,6 +599,18 @@ export async function updateCompanyProfile(
     if (company.tax.pan !== undefined) business.company.tax.pan = company.tax.pan;
     if (company.tax.defaultTaxMode !== undefined) {
       business.company.tax.defaultTaxMode = company.tax.defaultTaxMode;
+    }
+    if (company.tax.registrationCategory !== undefined) {
+      business.company.tax.registrationCategory = company.tax.registrationCategory;
+    }
+    if (company.tax.registrationStateCode !== undefined) {
+      business.company.tax.registrationStateCode = company.tax.registrationStateCode;
+    }
+    if (company.tax.permittedTaxModes !== undefined) {
+      business.company.tax.permittedTaxModes = company.tax.permittedTaxModes;
+    }
+    if (company.tax.permittedGstRates !== undefined) {
+      business.company.tax.permittedGstRates = company.tax.permittedGstRates;
     }
   }
 

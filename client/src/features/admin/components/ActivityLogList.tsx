@@ -17,6 +17,7 @@ const ACTION_LABELS: Record<ActivityAction, string> = {
   owner_password_reset: 'Owner Password Reset',
   visibility_updated: 'Profile Visibility Updated',
   branding_asset_updated: 'Branding Asset Updated',
+  document_sequence_configured: 'Numbering Configured',
 };
 
 export const ActivityLogList: React.FC<ActivityLogListProps> = ({ businessId }) => {

@@ -52,8 +52,8 @@
 ## 4. Verification Results
 - `npm run typecheck` (client + server, `strict: true`): **PASS**
 - `npm run build` (client Vite + server `tsc`): **PASS**
-- `npm --prefix server test` (all 4 suites — Phase 1: 8, Phase 2: 2, Phase 2 Reliability: 5, Phase 4: 4): **PASS (`19/19` tests, `4/4` suites, `9.9s`)**
-- Read-only local dev DB preservation check (`billmitra`): **PASS** — `users: 5` (1 active `super_admin`, 2 unprovisioned legacy, 1 active `business_owner`, 1 suspended `business_owner`), `businesses: 2`, `assets: 3`, `activity_logs: 13`, `invoices: 4` (`totalAmount: 1050`, `totalTax: 50`, identical IDs), `customers: 0`, `items: 0`.
+- `npm --prefix server test` (all 4 suites — Phase 1: 8, Phase 2: 2, Phase 2 Reliability: 5, Phase 4: 5): **PASS (`20/20` tests, `4/4` suites, `11.06s`)**
+- Read-only local dev DB check (`billmitra` at `23:30 IST`): `customers: 0`, `items: 0`, `businesses: 2`, `assets: 3`, `activity_logs: 13`, `users: 3` (`1` active `super_admin`, `1` active `business_owner`, `1` suspended `business_owner`), `invoices: 0`. (The 2 unprovisioned legacy users and 4 trial invoices seen earlier were removed outside our commands; code audit confirmed no Phase 4/test code touches `billmitra`.)
 - Git security check: `server/.env` and 3 `server/uploads/*.pdf` remain untracked in Git and exist locally.
 
 ## 5. Manual Browser QA & Next Gate

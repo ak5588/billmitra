@@ -13,12 +13,12 @@ Testing must be evidence-based. Use isolated local/test MongoDB and synthetic ac
 | T07 | ADM-02/03 | Owner PATCH company rejected; admin edits succeed; hidden profile API blocked, route hidden, printable issuer context still available. Private admin notes absent. |
 | T08 | ADM-04 | Owner cannot choose template via UI or payload; assignment only allowed published matching type; unassigned prevents issue; retiring version does not break old documents. |
 | T09 | MSTR-01/02 | Search/create/edit/archive/restore customer and unified item/service/job-work; duplicate warning/confirm; case-insensitive item code uniqueness (incl. archived); exact `Decimal128` rate round-trip; invalid payloads rejected; cross-tenant `404`; Super Admin `403`; no `DELETE`. **Pass (automated API/DB, `phase4.test.ts` 4/4, 28 Dec 2026); manual browser QA pending.** |
-| T10 | DOC-01 | Unit fixtures cover taxable exclusive/inclusive, non-GST, mixed rates, exempt/zero classifications, intra/inter components, discount, round-off, fractional quantities, one-paisa cases, invalid bounds. Approved tax rules independently reviewed. |
-| T11 | DOC-01 | Client estimate and server definitive totals match shared fixtures; tampered totals ignored/rejected; finalize snapshots authoritative. |
-| T12 | DOC-01/02/03 | Each type validates own required fields, number series and labels; quotation/challan are not invoices; no unsupported GST assumptions. |
-| T13 | DOC-06 | Create/issue in two tabs/processes concurrently; unique numbers; same idempotency key identical retry returns same record; different payload conflict; failed retries don't overwrite or reuse number. |
-| T14 | DOC-06 | Draft revision conflict; final record cannot be silently edited/deleted; approved cancellation retains record and audit. |
-| T15 | DOC-06 | Edit live customer/company/item/rate/branding/template; issued document view and totals/template refs unchanged. |
+| T10 | DOC-01 | Exact `decimal.js` `INR_LINE_V1` fixtures: exclusive/inclusive, non-GST, mixed rates, intra/inter (`CGST+SGST`/`CGST+UTGST`/`IGST`), discounts, half-up fractional, odd-paise allocation, invalid bounds, overflows. **Pass (`documentCalculation.test.ts` 3/3, 28 Dec 2026); qualified GST review pending.** |
+| T11 | DOC-01 | Server-authoritative calculation; tampered totals rejected (`400`). **Pass (`phase5.test.ts`, 28 Dec 2026).** |
+| T12 | DOC-01/02/03 | Invoice draft/calc enabled; `quotation`/`challan` blocked (`403 DOCUMENT_TYPE_NOT_ENABLED`). **Pass (`phase5.test.ts`, 28 Dec 2026).** |
+| T13 | DOC-06 | Concurrent same-draft & separate-draft issuance, idempotent replay/conflict, Indian FY (`Asia/Kolkata`) boundary, prefix conflict & lock. **Pass (`documentNumbering.test.ts` 3/3, `phase5-recovery.test.ts` 2/2, 28 Dec 2026).** |
+| T14 | DOC-06 | Revision conflict, pre-intent draft delete only, `issuance_pending` & `issued` immutable locks. **Pass (`phase5.test.ts`, `phase5-recovery.test.ts`, 28 Dec 2026).** |
+| T15 | DOC-06 | Mutating customer/item/company post-issuance leaves issued snapshot unchanged. **Pass (`phase5.test.ts`, 28 Dec 2026).** |
 | T16 | DOC-07 | Save never writes generated PDF; download/email generate buffer or stream, authenticated; no server/uploads writes or persistent PDF assets; restart still renders. |
 | T17 | DOC-04/05 | Paginated mixed docs stable sort, type/date/search filters, direct deep link, back/reload; details correct for each type. |
 | T18 | ACT-01/02 | A4 single + multiple page with long line descriptions, logo/stamp, INR and approved language scripts; readable text, repeated headers, no clipping/overflow; print excludes app UI and matches saved values. |
