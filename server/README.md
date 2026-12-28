@@ -1,30 +1,48 @@
 # BillMitra Server
 
-This folder contains the Express + TypeScript backend for BillMitra.
+Express + TypeScript + MongoDB backend for BillMitra.
 
-Requirements
-- Node.js 18+ (or compatible)
-- Local MongoDB running on default port or set `MONGO_URI`
+## Structure
 
-Setup
-1. Copy `.env.example` to `.env` and fill in values (see below).
-2. From the `server` folder run:
+```text
+server/
+├── src/
+│   ├── config/        # Environment validation & MongoDB connection
+│   ├── controllers/   # HTTP request/response handlers
+│   ├── middlewares/   # JWT auth & centralized error handler
+│   ├── models/        # Mongoose User & Invoice schemas
+│   ├── routes/        # Express route definitions
+│   ├── scripts/       # Local CLI helpers (list-users, reset-password)
+│   ├── services/      # Business logic & database operations
+│   ├── utils/         # HttpError, invoice helpers, Puppeteer PDF generator
+│   ├── validators/    # Input & ID validation
+│   ├── app.ts         # Express app setup
+│   └── server.ts      # Database connection & HTTP server bootstrap
+├── uploads/           # Generated invoice PDFs (ignored by git)
+├── .env.example
+├── nodemon.json
+├── package.json
+└── tsconfig.json
+```
+
+## Setup
+
+1. Ensure MongoDB is running locally or configure `MONGO_URI` in `.env`.
+2. Copy `.env.example` to `.env` and set a strong `JWT_SECRET`.
+3. Install dependencies and start dev server:
 
 ```powershell
 npm install
 npm run dev
 ```
 
-Environment variables (in `.env`)
-- `MONGO_URI` (e.g. `mongodb://localhost:27017/billmitra`)
-- `JWT_SECRET` (strong secret for signing tokens)
-- `PORT` (optional, default 5000)
-- `CLIENT_URL` (frontend origin, e.g. `http://localhost:3000`)
+## Scripts
 
-API Endpoints
-- `POST /auth/signup` { name, email, password } → { token, user }
-- `POST /auth/login` { email, password } → { token, user }
-- `POST /invoice/create` (auth) invoice body → saved invoice
-- `GET /invoice/all` (auth) → invoices[]
-- `GET /invoice/:id` (auth) → invoice
-- `DELETE /invoice/:id` (auth) → { message }
+- `npm run dev` – start dev server with nodemon (`src/server.ts`)
+- `npm run build` – compile TypeScript to `dist/`
+- `npm start` – run compiled server (`dist/server.js`)
+- `npm run typecheck` – run TypeScript type check
+- `npm run list-users` – list account emails in MongoDB
+- `npm run reset-password -- <email> <newPassword>` – reset password in MongoDB
+
+For full API and architecture details, see `../docs/API_REFERENCE.md` and `../docs/ARCHITECTURE.md`.
