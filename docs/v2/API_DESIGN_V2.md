@@ -1,10 +1,22 @@
-# Planned API contracts (not implemented)
+# API contracts (Phase 1–2 implemented; Phase 4+ proposed)
+
+**As-built status (28 December 2026):**
+- **Implemented & tested:** `/api/v2/auth/{login,me,logout,password}` (`signup` returns `403 SIGNUP_DISABLED`), `/api/v2/admin/businesses` (list/create/get/`profile`/`owner`/`status`/`visibility`/`reset-password`/`assets`), `/api/v2/admin/activity`, `/api/v2/business/{context,profile}`, `/api/v2/assets/:id`, `/api/v2/customers` (`GET /`, `POST /`, `GET /:id`, `PATCH /:id`, `PATCH /:id/status` — no `DELETE`), `/api/v2/items` (`GET /`, `POST /`, `GET /:id`, `PATCH /:id`, `PATCH /:id/status` — no `DELETE`), plus `GET /` and `GET /health`.
+- **Disabled legacy routes:** `POST /auth/signup` (`403 SIGNUP_DISABLED`); `/invoice/*` (`403 LEGACY_MODULE_DISABLED` after full auth/role/business checks).
+- **Still proposed (NOT implemented):** `/api/v2/admin/dashboard`, `/api/v2/admin/templates*`, `/api/v2/dashboard`, `/api/v2/documents*`.
+- **Implemented CSRF/CORS/Session contract:** HttpOnly cookie (`__Host-billmitra_session` in prod, `billmitra_session` in dev, `SameSite=Lax`, 8h TTL, `HS256`), exact allowed `Origin` + `X-BillMitra-CSRF: 1` header on all state-changing requests, JSON `Content-Type` validation, `Idempotency-Key` allowed in CORS.
+- **Note on non-provisioning audit writes:** Admin mutation responses include `auditRecorded: boolean`; `business_created` is retry-recoverable via `Idempotency-Key` (`idempotencyKey: 'business_created:<businessId>'`).
+
 Proposed versioned prefix /api/v2. Verify real routes before coding. Preserve existing GET /health; no duplicate health endpoint needed. Legacy auth/invoice endpoints are migration risks, not alternative authorization paths. Disable public /auth/signup in both UI and server at approved phase; remove query token support; all retained legacy operations must check active identity and business ownership. Never silently change a V1 response contract; use migration adapter or controlled decommission.
 
 ## Common conventions
 JSON UTF-8; authenticated via approved session mechanism; Content-Type validation; bounded body sizes (special image upload route). IDs opaque ObjectId strings. Monetary totals expose minor units in named fields (e.g. grandTotalPaise) and decimal rate/quantity strings; no ambiguous amount units. ISO UTC timestamps; validated date-only document fields. Errors: { code, message, fieldErrors?, requestId? }; no stack or secrets. 400 validation, 401 unauthenticated/invalid, 403 wrong role/suspended/hidden profile, 404 unknown/foreign tenant resource, 409 revision/idempotency/unique conflict, 413 oversize, 429 limits, 503 temporarily unavailable. Distinguish network/server errors from auth and not-found.
 
-Lists: { items: [], nextCursor: null|string } with bounded limit, cursor and deterministic sort; total optional where useful and efficient. Scoped filters query q/type/status/from/to; escape search and validate enums. Server rejects unknown privileged input; never trusts businessId from business owner. No implicit number overwrite. DTOs whitelist output fields.
+**Pagination note (implemented vs proposed):**
+- Implemented list endpoints (`/api/v2/admin/businesses`, `/api/v2/admin/activity`, `/api/v2/customers`, `/api/v2/items`) use bounded **page-based** pagination (`page`, `limit <= 100`, response `{ items, pagination: { page, limit, total, totalPages } }`).
+- Future proposed document/history endpoints (`/api/v2/documents`) remain candidates for cursor-based pagination (`{ items, nextCursor }`) when designed in Phase 5+.
+
+Lists (proposed document endpoints): { items: [], nextCursor: null|string } with bounded limit, cursor and deterministic sort; total optional where useful and efficient. Scoped filters query q/type/status/from/to; escape search and validate enums. Server rejects unknown privileged input; never trusts businessId from business owner. No implicit number overwrite. DTOs whitelist output fields.
 
 ## Endpoints — candidate contract
 All paths below under /api/v2 unless explicitly marked otherwise.
@@ -32,16 +44,16 @@ All paths below under /api/v2 unless explicitly marked otherwise.
 | GET /business/context | owner | safe business ID, public issuer data, tax/assignment flags for editor; no private fields |
 | GET /business/profile | owner (visibility true) | read-only allowed profile fields |
 | GET /dashboard | owner | from/to; counts by type, issued invoice value, recent docs |
-| GET /customers | owner | q/active/cursor; paginated list |
-| POST /customers | owner | allowed customer fields -> 201 saved record |
-| GET /customers/:id | owner | scoped detailed record |
-| PATCH /customers/:id | owner | allowed fields/revision -> updated record |
-| POST /customers/:id/archive | owner | archive; no history deletion |
-| GET /items | owner | q/type/active/cursor |
-| POST /items | owner | allowed item fields -> 201 |
-| GET /items/:id | owner | scoped record |
-| PATCH /items/:id | owner | allowed catalog fields |
-| POST /items/:id/archive | owner | archive |
+| GET /customers | owner | `q`/`status` (`active`\|`archived`\|`all`)/`page`/`limit` (max 100); escaped prefix search on name, contactPerson, phone, GSTIN, email; `{ items, pagination }` (**implemented Phase 4**) |
+| POST /customers | owner | allowed customer fields + optional `confirmDuplicates` -> `201 { customer }` or `409 DUPLICATE_CONFIRMATION_REQUIRED { duplicates }` (**implemented Phase 4**) |
+| GET /customers/:id | owner | scoped record or `404` (**implemented Phase 4**) |
+| PATCH /customers/:id | owner | **partial update** (omitted fields & omitted address subfields preserved; explicit `""`/`null` clears optionals; `name` cannot be cleared) + mandatory `expectedRevision` + optional `confirmDuplicates` -> `200`, `404`, `409 ARCHIVED_RECORD_LOCKED` / `REVISION_CONFLICT` / `DUPLICATE_CONFIRMATION_REQUIRED` (**implemented Phase 4**) |
+| PATCH /customers/:id/status | owner | `{ status: 'active'\|'archived', expectedRevision }` -> `200 { customer }`; **no `DELETE` endpoint** (**implemented Phase 4**) |
+| GET /items | owner | `q`/`type` (`product`\|`service`\|`job_work`\|`all`)/`status`/`page`/`limit` (max 100); escaped prefix search on name & code; `{ items, pagination }` (**implemented Phase 4**) |
+| POST /items | owner | allowed item fields (`defaultRate` decimal string or `null`, `hsnSacCode` digits-only) -> `201 { item }` or `409 DUPLICATE_ITEM_CODE` (**implemented Phase 4**) |
+| GET /items/:id | owner | scoped record or `404` (**implemented Phase 4**) |
+| PATCH /items/:id | owner | **partial update** (omitted fields preserved; explicit `""`/`null` clears optionals, `code` clear unsets `normalizedCode`, `defaultRate: null` clears rate; `name`/`type` cannot be cleared) + mandatory `expectedRevision` -> `200`, `404`, `409 ARCHIVED_RECORD_LOCKED` / `REVISION_CONFLICT` / `DUPLICATE_ITEM_CODE` (**implemented Phase 4**) |
+| PATCH /items/:id/status | owner | `{ status: 'active'\|'archived', expectedRevision }` -> `200 { item }`; **no `DELETE` endpoint** (**implemented Phase 4**) |
 | GET /documents | owner | q/type/status/date/cursor -> summaries, not full snapshots |
 | POST /documents | owner | create draft with type/party/lines; idempotency key; 201 |
 | GET /documents/:id | owner | saved document + permitted render context; historical snapshots |

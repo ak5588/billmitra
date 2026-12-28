@@ -4,13 +4,14 @@ Full-stack invoice generator built with **React + TypeScript + Vite** (`client/`
 
 ## Major Features (Current State)
 - **BillMitra V2 Phase 1 Auth Foundation:** HttpOnly cookie-based JWT sessions (`/api/v2/auth/*`), DB-backed role/status/revocation (`authVersion`), disabled public signup, CSRF/Origin guards, Helmet, and auth rate limiting
-- **BillMitra V2 Phase 2 Admin & Tenant Isolation:** Super Admin portal (business provisioning, company profile config, visibility control, suspension/reactivation, password reset, `sharp`-compressed MongoDB branding assets, activity logs), read-only Business Owner company profile, and strict business-level tenant isolation
+- **BillMitra V2 Phase 2 Admin & Tenant Isolation:** Super Admin business provisioning (standalone-safe idempotent + orphan-owner recovery), company profile config, visibility control, suspension/reactivation, password reset, `sharp`-compressed MongoDB branding assets, activity logs, read-only owner company profile, and strict business tenant isolation
+- **BillMitra V2 Phase 3 Frontend Shell & Design System:** React Router v7 protected routes with lazy loading, locally bundled Tailwind CSS v4 & Poppins fonts (zero styling/font CDN dependency), Navy/Blue light/dark/system themes, collapsible desktop sidebar, mobile drawer, contextual bottom nav, and reusable accessible UI primitives
+- **BillMitra V2 Phase 4 Master Data (`customers`, unified `items`):** Tenant-isolated Customer Master (structured billing/shipping addresses, advisory duplicate warning & confirmation, archive/restore only) and unified Products, Services & Job Work Catalog (optional case-insensitive unique code, unit suggestions + custom units, exact `Decimal128` default rate up to 4 decimals, optional leading-zero HSN/SAC, `F2`/`Esc` shortcuts, no `DELETE` routes)
 - **Legacy V1 Invoice Module:** Source preserved on disk; routes return `403 LEGACY_MODULE_DISABLED` pending approved V2 document engine phases
-- Light/dark theme toggle and responsive desktop/mobile layouts
 - Interactive local CLI scripts (`bootstrap:admin`, `list-users`, `reset-password`) with 15-character minimum password policy
 
 ## Technology Stack
-- **Client (`client/`):** React 19, TypeScript (`strict`), Vite 6, `html2canvas`, Tailwind CSS (CDN), jsPDF (CDN)
+- **Client (`client/`):** React 19, TypeScript (`strict`), Vite 6, React Router v7, Tailwind CSS v4 (`@tailwindcss/vite`), `@fontsource/poppins`, `html2canvas`, legacy jsPDF (CDN)
 - **Server (`server/`):** Express 4, TypeScript (`strict`), Mongoose 7 / MongoDB, `bcryptjs`, `jsonwebtoken`, Puppeteer
 - **Root orchestration:** npm scripts + `concurrently`
 

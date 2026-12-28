@@ -1,5 +1,11 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { useSearchParams, Link } from 'react-router-dom';
 import { adminService } from '../services/adminService';
+import { Button } from '../../../components/ui/Button';
+import { Pagination } from '../../../components/ui/Pagination';
+import { StatusBadge, toneForBusinessStatus } from '../../../components/ui/StatusBadge';
+import { EmptyState, ErrorState, LoadingState, PageHeader } from '../../../components/ui/FeedbackStates';
+import { PlusIcon } from '../../../components/ui/Icons';
 import type { BusinessListItem, BusinessStatus } from '../types';
 
 interface BusinessListProps {
@@ -7,20 +13,16 @@ interface BusinessListProps {
   onSelectBusiness: (id: string) => void;
 }
 
-const STATUS_BADGES: Record<BusinessStatus, string> = {
-  active: 'bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-300',
-  suspended: 'bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300',
-  provisioning: 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300',
-};
-
 export const BusinessList: React.FC<BusinessListProps> = ({
   onCreateNew,
   onSelectBusiness,
 }) => {
-  const [searchInput, setSearchInput] = useState('');
-  const [debouncedQuery, setDebouncedQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState<BusinessStatus | 'all'>('all');
-  const [page, setPage] = useState(1);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const queryFromUrl = searchParams.get('q') || '';
+  const statusFromUrl = (searchParams.get('status') || 'all') as BusinessStatus | 'all';
+  const pageFromUrl = Math.max(1, Number(searchParams.get('page')) || 1);
+
+  const [searchInput, setSearchInput] = useState(queryFromUrl);
   const [items, setItems] = useState<BusinessListItem[]>([]);
   const [total, setTotal] = useState(0);
   const [hasMore, setHasMore] = useState(false);
@@ -29,11 +31,17 @@ export const BusinessList: React.FC<BusinessListProps> = ({
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      setDebouncedQuery(searchInput.trim());
-      setPage(1);
+      const trimmed = searchInput.trim();
+      if (trimmed !== queryFromUrl) {
+        const next = new URLSearchParams(searchParams);
+        if (trimmed) next.set('q', trimmed);
+        else next.delete('q');
+        next.set('page', '1');
+        setSearchParams(next, { replace: true });
+      }
     }, 300);
     return () => window.clearTimeout(timer);
-  }, [searchInput]);
+  }, [searchInput, queryFromUrl, searchParams, setSearchParams]);
 
   const fetchList = useCallback(
     async (signal?: AbortSignal) => {
@@ -41,7 +49,7 @@ export const BusinessList: React.FC<BusinessListProps> = ({
       setError(null);
       try {
         const res = await adminService.listBusinesses(
-          { q: debouncedQuery, status: statusFilter, page, limit: 10 },
+          { q: queryFromUrl, status: statusFromUrl, page: pageFromUrl, limit: 10 },
           signal
         );
         setItems(res.items);
@@ -55,7 +63,7 @@ export const BusinessList: React.FC<BusinessListProps> = ({
         if (!signal?.aborted) setIsLoading(false);
       }
     },
-    [debouncedQuery, statusFilter, page]
+    [queryFromUrl, statusFromUrl, pageFromUrl]
   );
 
   useEffect(() => {
@@ -64,27 +72,34 @@ export const BusinessList: React.FC<BusinessListProps> = ({
     return () => controller.abort();
   }, [fetchList]);
 
+  const updateStatusFilter = (nextStatus: BusinessStatus | 'all') => {
+    const next = new URLSearchParams(searchParams);
+    if (nextStatus === 'all') next.delete('status');
+    else next.set('status', nextStatus);
+    next.set('page', '1');
+    setSearchParams(next, { replace: true });
+  };
+
+  const updatePage = (nextPage: number) => {
+    const next = new URLSearchParams(searchParams);
+    next.set('page', String(nextPage));
+    setSearchParams(next);
+  };
+
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h2 className="text-2xl font-semibold text-gray-900 dark:text-white">
-            Businesses
-          </h2>
-          <p className="text-sm text-gray-500 dark:text-gray-400">
-            {total} {total === 1 ? 'business' : 'businesses'} registered
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={onCreateNew}
-          className="px-4 py-2.5 rounded-lg bg-primary hover:bg-primary-dark text-white font-semibold text-sm transition focus:outline-none focus:ring-2 focus:ring-primary"
-        >
-          + New Business
-        </button>
-      </div>
+      <PageHeader
+        title="Businesses"
+        subtitle={`${total} ${total === 1 ? 'business' : 'businesses'} registered`}
+        actions={
+          <Button onClick={onCreateNew}>
+            <PlusIcon className="w-4 h-4" />
+            <span>New Business</span>
+          </Button>
+        }
+      />
 
-      <div className="bg-white dark:bg-gray-800 rounded-xl shadow p-4 flex flex-col sm:flex-row gap-3">
+      <div className="bg-[var(--bm-surface)] border border-[var(--bm-border)] rounded-xl p-4 flex flex-col sm:flex-row gap-3">
         <div className="flex-1">
           <label htmlFor="business-search" className="sr-only">
             Search by company name or owner
@@ -95,7 +110,7 @@ export const BusinessList: React.FC<BusinessListProps> = ({
             value={searchInput}
             onChange={(e) => setSearchInput(e.target.value)}
             placeholder="Search by company name, owner name, or email..."
-            className="w-full px-3 py-2 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-white text-sm focus:outline-none focus:ring-2 focus:ring-primary"
+            className="w-full px-3 py-2 rounded-lg border border-[var(--bm-border-strong)] bg-[var(--bm-input-bg)] text-[var(--bm-text)] text-sm min-h-[40px]"
           />
         </div>
         <div className="sm:w-48">
@@ -104,12 +119,9 @@ export const BusinessList: React.FC<BusinessListProps> = ({
           </label>
           <select
             id="business-status-filter"
-            value={statusFilter}
-            onChange={(e) => {
-              setStatusFilter(e.target.value as BusinessStatus | 'all');
-              setPage(1);
-            }}
-            className="w-full px-3 py-2 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-white text-sm focus:outline-none focus:ring-2 focus:ring-primary"
+            value={statusFromUrl}
+            onChange={(e) => updateStatusFilter(e.target.value as BusinessStatus | 'all')}
+            className="w-full px-3 py-2 rounded-lg border border-[var(--bm-border-strong)] bg-[var(--bm-input-bg)] text-[var(--bm-text)] text-sm min-h-[40px]"
           >
             <option value="all">All Statuses</option>
             <option value="active">Active</option>
@@ -119,40 +131,30 @@ export const BusinessList: React.FC<BusinessListProps> = ({
         </div>
       </div>
 
-      <div className="bg-white dark:bg-gray-800 rounded-xl shadow overflow-hidden">
-        {error && (
-          <div
-            role="alert"
-            className="m-4 p-3 rounded-md bg-red-50 dark:bg-red-900/30 border border-red-200 dark:border-red-800 text-sm text-red-700 dark:text-red-300 flex items-center justify-between"
-          >
-            <span>{error}</span>
-            <button type="button" onClick={() => void fetchList()} className="underline font-medium">
-              Retry
-            </button>
-          </div>
-        )}
+      {error && <ErrorState message={error} onRetry={() => void fetchList()} />}
 
+      <div className="bg-[var(--bm-surface)] border border-[var(--bm-border)] rounded-xl overflow-hidden">
         {isLoading ? (
-          <div className="p-10 text-center text-sm text-gray-500 dark:text-gray-400">
-            Loading businesses...
-          </div>
-        ) : items.length === 0 ? (
-          <div className="p-10 text-center space-y-2">
-            <p className="text-base font-medium text-gray-800 dark:text-gray-200">
-              No businesses found
-            </p>
-            <p className="text-sm text-gray-500 dark:text-gray-400">
-              {debouncedQuery || statusFilter !== 'all'
+          <LoadingState message="Loading businesses..." />
+        ) : error ? null : items.length === 0 ? (
+          <EmptyState
+            title="No businesses found"
+            description={
+              queryFromUrl || statusFromUrl !== 'all'
                 ? 'Try clearing your search or status filter.'
-                : 'Create your first business to provision an owner account.'}
-            </p>
-          </div>
+                : 'Create your first business to provision an owner account.'
+            }
+            action={
+              !queryFromUrl && statusFromUrl === 'all' ? (
+                <Button onClick={onCreateNew}>Create First Business</Button>
+              ) : undefined
+            }
+          />
         ) : (
           <>
-            {/* Desktop Table */}
             <div className="hidden md:block overflow-x-auto">
               <table className="w-full text-left text-sm">
-                <thead className="bg-gray-50 dark:bg-gray-700/50 text-gray-600 dark:text-gray-300 border-b dark:border-gray-700">
+                <thead className="bg-[var(--bm-surface-muted)] text-[var(--bm-text-secondary)] border-b border-[var(--bm-border)]">
                   <tr>
                     <th className="px-4 py-3 font-semibold">Business</th>
                     <th className="px-4 py-3 font-semibold">Owner</th>
@@ -162,39 +164,39 @@ export const BusinessList: React.FC<BusinessListProps> = ({
                     <th className="px-4 py-3 font-semibold text-right">Action</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y dark:divide-gray-700">
+                <tbody className="divide-y divide-[var(--bm-border)]">
                   {items.map((biz) => (
-                    <tr key={biz.id} className="hover:bg-gray-50 dark:hover:bg-gray-700/30">
-                      <td className="px-4 py-3 font-semibold text-gray-900 dark:text-white">
+                    <tr key={biz.id} className="hover:bg-[var(--bm-surface-muted)]/60">
+                      <td className="px-4 py-3 font-semibold text-[var(--bm-text)] max-w-[240px] truncate">
                         {biz.companyName}
                       </td>
-                      <td className="px-4 py-3">
-                        <div className="text-gray-900 dark:text-white">{biz.owner?.name || '—'}</div>
-                        <div className="text-xs text-gray-500 dark:text-gray-400">
+                      <td className="px-4 py-3 max-w-[240px]">
+                        <div className="text-[var(--bm-text)] truncate">{biz.owner?.name || '—'}</div>
+                        <div className="text-xs text-[var(--bm-text-muted)] truncate">
                           {biz.owner?.email || 'No owner'}
                         </div>
                       </td>
                       <td className="px-4 py-3">
-                        <span
-                          className={`inline-flex px-2 py-0.5 rounded-full text-xs font-semibold capitalize ${STATUS_BADGES[biz.status]}`}
-                        >
-                          {biz.status}
-                        </span>
+                        <StatusBadge label={biz.status} tone={toneForBusinessStatus(biz.status)} />
                       </td>
-                      <td className="px-4 py-3 text-gray-700 dark:text-gray-300">
+                      <td className="px-4 py-3 text-[var(--bm-text-secondary)]">
                         {biz.showCompanyProfile ? 'Visible' : 'Hidden'}
                       </td>
-                      <td className="px-4 py-3 text-gray-600 dark:text-gray-400">
+                      <td className="px-4 py-3 text-[var(--bm-text-muted)] whitespace-nowrap">
                         {new Date(biz.createdAt).toLocaleDateString('en-IN')}
                       </td>
                       <td className="px-4 py-3 text-right">
-                        <button
-                          type="button"
-                          onClick={() => onSelectBusiness(biz.id)}
-                          className="px-3 py-1.5 rounded-md text-xs font-semibold bg-primary/10 text-primary hover:bg-primary/20 focus:outline-none focus:ring-2 focus:ring-primary"
+                        <Link
+                          to={`/admin/businesses/${biz.id}`}
+                          state={{ listSearch: searchParams.toString() }}
+                          onClick={(e) => {
+                            e.preventDefault();
+                            onSelectBusiness(biz.id);
+                          }}
+                          className="inline-flex items-center px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--bm-primary-soft)] text-[var(--bm-primary-soft-text)] hover:opacity-90"
                         >
                           Manage
-                        </button>
+                        </Link>
                       </td>
                     </tr>
                   ))}
@@ -202,64 +204,38 @@ export const BusinessList: React.FC<BusinessListProps> = ({
               </table>
             </div>
 
-            {/* Mobile Cards */}
-            <ul className="md:hidden divide-y dark:divide-gray-700">
+            <ul className="md:hidden divide-y divide-[var(--bm-border)]">
               {items.map((biz) => (
-                <li key={biz.id} className="p-4 space-y-2">
+                <li key={biz.id} className="p-4 space-y-2.5">
                   <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <p className="font-semibold text-gray-900 dark:text-white">
-                        {biz.companyName}
-                      </p>
-                      <p className="text-xs text-gray-500 dark:text-gray-400">
+                    <div className="min-w-0">
+                      <p className="font-semibold text-[var(--bm-text)] truncate">{biz.companyName}</p>
+                      <p className="text-xs text-[var(--bm-text-muted)] truncate">
                         {biz.owner?.name ? `${biz.owner.name} • ` : ''}
                         {biz.owner?.email || 'No owner'}
                       </p>
                     </div>
-                    <span
-                      className={`px-2 py-0.5 rounded-full text-xs font-semibold capitalize ${STATUS_BADGES[biz.status]}`}
-                    >
-                      {biz.status}
-                    </span>
+                    <StatusBadge label={biz.status} tone={toneForBusinessStatus(biz.status)} />
                   </div>
-                  <div className="flex items-center justify-between text-xs text-gray-500 dark:text-gray-400">
+                  <div className="flex items-center justify-between text-xs text-[var(--bm-text-muted)]">
                     <span>
                       Profile: {biz.showCompanyProfile ? 'Visible' : 'Hidden'} •{' '}
                       {new Date(biz.createdAt).toLocaleDateString('en-IN')}
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => onSelectBusiness(biz.id)}
-                      className="px-3 py-1.5 rounded-md text-xs font-semibold bg-primary/10 text-primary"
-                    >
+                    <Button size="sm" variant="secondary" onClick={() => onSelectBusiness(biz.id)}>
                       Manage
-                    </button>
+                    </Button>
                   </div>
                 </li>
               ))}
             </ul>
 
-            <div className="px-4 py-3 border-t dark:border-gray-700 flex items-center justify-between text-sm">
-              <span className="text-gray-500 dark:text-gray-400">Page {page}</span>
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  disabled={page <= 1}
-                  onClick={() => setPage((p) => Math.max(1, p - 1))}
-                  className="px-3 py-1.5 rounded border dark:border-gray-600 disabled:opacity-40"
-                >
-                  Previous
-                </button>
-                <button
-                  type="button"
-                  disabled={!hasMore}
-                  onClick={() => setPage((p) => p + 1)}
-                  className="px-3 py-1.5 rounded border dark:border-gray-600 disabled:opacity-40"
-                >
-                  Next
-                </button>
-              </div>
-            </div>
+            <Pagination
+              page={pageFromUrl}
+              hasMore={hasMore}
+              total={total}
+              onPageChange={updatePage}
+            />
           </>
         )}
       </div>

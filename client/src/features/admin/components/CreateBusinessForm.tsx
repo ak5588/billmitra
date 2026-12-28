@@ -36,6 +36,7 @@ export const CreateBusinessForm: React.FC<CreateBusinessFormProps> = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const idempotencyKeyRef = useRef<string>(window.crypto.randomUUID());
+  const lastPayloadSigRef = useRef<string | null>(null);
 
   const nameRef = useRef<HTMLInputElement>(null);
   const ownerEmailRef = useRef<HTMLInputElement>(null);
@@ -68,10 +69,42 @@ export const CreateBusinessForm: React.FC<CreateBusinessFormProps> = ({
     }
   };
 
+  const isDirty = Boolean(
+    company.name.trim() ||
+      company.tradeName.trim() ||
+      company.mobile.trim() ||
+      company.email.trim() ||
+      company.address.line1.trim() ||
+      ownerName.trim() ||
+      ownerEmail.trim() ||
+      temporaryPassword
+  );
+
+  const handleSafeCancel = () => {
+    if (isDirty && !window.confirm('You have unsaved changes. Leave this form?')) {
+      return;
+    }
+    onCancel();
+  };
+
   const handleConfirmCreate = async () => {
     if (isSubmitting) return;
     setError(null);
     setIsSubmitting(true);
+
+    // Keep the exact same Idempotency-Key when retrying the same logical onboarding
+    // payload; rotate only if the admin edited the identity payload after an error.
+    const currentSig = JSON.stringify({
+      companyName: company.name.trim().toLowerCase(),
+      ownerName: ownerName.trim(),
+      ownerEmail: ownerEmail.trim().toLowerCase(),
+      showCompanyProfile,
+    });
+    if (lastPayloadSigRef.current && lastPayloadSigRef.current !== currentSig) {
+      idempotencyKeyRef.current = window.crypto.randomUUID();
+    }
+    lastPayloadSigRef.current = currentSig;
+
     try {
       const result = await adminService.createBusiness(
         {
@@ -183,7 +216,7 @@ export const CreateBusinessForm: React.FC<CreateBusinessFormProps> = ({
         </div>
         <button
           type="button"
-          onClick={onCancel}
+          onClick={handleSafeCancel}
           className="px-3 py-2 text-sm rounded-md border border-gray-300 dark:border-gray-600"
         >
           Cancel
@@ -669,7 +702,7 @@ export const CreateBusinessForm: React.FC<CreateBusinessFormProps> = ({
       <div className="flex flex-col-reverse sm:flex-row justify-end gap-3">
         <button
           type="button"
-          onClick={onCancel}
+          onClick={handleSafeCancel}
           className="px-4 py-2 rounded-md border border-gray-300 dark:border-gray-600 text-sm font-medium"
         >
           Cancel

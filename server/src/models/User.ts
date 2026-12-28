@@ -9,6 +9,7 @@ export interface IUser {
   status?: UserStatus;
   authVersion?: number;
   mustChangePassword?: boolean;
+  provisioningKey?: string;
 }
 
 const userSchema = new Schema<IUser>(
@@ -38,6 +39,13 @@ const userSchema = new Schema<IUser>(
     mustChangePassword: {
       type: Boolean,
     },
+    // Temporary marker set only while a new business_owner is being provisioned;
+    // unset once the linked business becomes active so retries can safely recover
+    // an orphaned suspended owner without ever matching unrelated or active accounts.
+    provisioningKey: {
+      type: String,
+      trim: true,
+    },
   },
   { timestamps: true }
 );
@@ -49,6 +57,14 @@ userSchema.index(
     unique: true,
     partialFilterExpression: { role: 'super_admin' },
     name: 'unique_single_super_admin',
+  }
+);
+userSchema.index(
+  { provisioningKey: 1 },
+  {
+    unique: true,
+    sparse: true,
+    name: 'unique_user_provisioning_key',
   }
 );
 

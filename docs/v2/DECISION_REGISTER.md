@@ -31,13 +31,13 @@
 | P08 | Decimal arithmetic with exact minor-unit totals, single tested calculation contract, item-level tax class/rate and inclusive/exclusive tax; validate GST compliance independently. | Phase 5 |
 | P09 | PDF engine benchmark; preferably structured output with readable text, consistent preview/print/download, no permanent files; keep current renderer until replacement tests pass. | Phase 5/6 |
 | P10 | Optional bounded HTTP email adapter; free-tier only when approved; native/manual fallback. Browser print dialog; no QZ Tray initially. | Phase 10 |
-| P11 | Add URL router, responsive shell, local bundled styling/fonts, reusable form/search/dialog primitives; keep native state unless real complexity justifies library. | Phase 3 |
+| P11 | Add URL router, responsive shell, local bundled styling/fonts, reusable form/search/dialog primitives; keep native state unless real complexity justifies library. | **Approved & implemented (Phase 3)** |
 | P12 | Searchable paginated history, duplicate and optional quote/challan-to-invoice conversion that copies data and does not claim payment. | Phase 8/9 |
 | P13 | Suggested domains billmitra.trinetraweblab.in and api.billmitra.trinetraweblab.in; /admin in same SPA; external health monitoring only where provider policy permits. | Deployment |
 | P14 | Admin activity records for provisioning, visibility, assignment, reset and suspension only; no secret values or unrestricted financial access. | **Approved & implemented (Phase 2)** |
 | P15 | Versioned compressed image assets persisted once in MongoDB initially, or storage-neutral adapter if needed. No external URL fetch in renderer. | **Approved & implemented (Phase 2)** |
 | P16 | Admin can recover/reset owner password through authenticated flow with temporary password/forced change; no plaintext storage or public reset initially. | **Approved & implemented (Phase 2)** |
-| P17 | For V2 hard-delete drafts only, archive master records, preserve issued documents and cancellation reasons; financial/tax review before release. | Phase 5 |
+| P17 | For V2 hard-delete drafts only, archive master records, preserve issued documents and cancellation reasons; financial/tax review before release. | **Master archival approved & implemented (Phase 4)**; document lifecycle/cancellation deferred to Phase 5 |
 
 ## Open decisions (owner review)
 | ID | Question | Recommended direction / risk |
@@ -81,3 +81,26 @@
   - `P14`: Administrative `activity_logs` collection recording business creation, profile/owner updates, suspension/reactivation, password reset, visibility, and branding asset updates — no secrets/hashes/tokens/full bank account numbers/raw images.
   - `P15`: Compressed, immutable, versioned branding assets (`logo`, `signature`, `stamp`, `payment_qr`) stored in MongoDB `assets` collection via `sharp` (`<= 2 MiB` upload, `<= 512 KiB` stored, `<= 1600 px`, `<= 16 MP`). No generated PDFs stored.
   - `P16`: Temporary password on onboarding and admin reset (15–72B policy), `mustChangePassword: true`, `authVersion` revocation of all prior sessions.
+
+## Recorded approvals (28 December 2026 — Phase 3 authorization)
+- **Approved by:** Project owner (explicit Phase 3 prompt; Phase 1 and Phase 2 manual browser verification confirmed complete).
+- **Decisions confirmed (`P11`):**
+  - React Router (`react-router-dom`) for URL-based protected routing with role guards.
+  - Locally bundled Tailwind CSS v4 (`@tailwindcss/vite`) and locally bundled Poppins (`@fontsource/poppins`, OFL); runtime Tailwind/Google Fonts CDNs removed.
+  - Navy (`#172554`) and Blue (`#2563EB`) design tokens with Light, Dark, and System theme support (`ThemeProvider`).
+  - Collapsible desktop sidebar, compact sticky header, accessible mobile drawer, and contextual mobile bottom navigation containing only real implemented routes.
+  - Custom reusable accessible UI components (`Button`, `ConfirmDialog`, `StatusBadge`, `Pagination`, `FeedbackStates`, `Icons`); no external UI framework or global state library (native React hooks + Context only).
+
+## Recorded approvals (28 December 2026 — Phase 4 authorization)
+- **Approved by:** Project owner (explicit Phase 4 prompt; owner confirmed *"All Phase 3 manual browser tests passed successfully."*).
+- **Decisions confirmed for Phase 4:**
+  - **Customer duplicate handling:** Advisory tenant-scoped warning (includes archived matches, excludes self on edit) with explicit owner confirmation (`confirmDuplicates: true`); never auto-merge.
+  - **Unified item master:** Single `items` collection covering `product`, `service`, and `job_work`.
+  - **Master-record deletion (`P17` partial):** Archive and restore only; NO permanent deletion and NO `DELETE` endpoints. (Document lifecycle/cancellation portions of `P17` remain unapproved for Phase 5.)
+  - **Optional item codes:** Trimmed, display preserved, case-insensitive unique per business (including archived) via partial unique compound index; items without codes never collide; no auto-generation.
+  - **Units:** Common UI suggestions (`PCS, NOS, KG, G, MTR, SQM, LTR, BOX, SET, HR, DAY, JOB, LOT`) plus custom unit input; no separate unit collection.
+  - **Default rate (INR):** Optional, editable in future documents, exact `Decimal128` storage serialized as decimal string or `null`, 0–4 decimal places (max `999999999.9999`); blank `null` distinct from `'0'`; reject negatives, scientific notation, >4 decimals, > max.
+  - **HSN/SAC field:** Optional digits-only string preserving leading zeroes; GST rates, lookups, and calculations deferred to Phase 5.
+  - **Forms & keyboard shortcuts:** Dedicated URL-based responsive pages; `F2` to save, `Escape` to safely cancel, native keyboard navigation.
+  - **Excel import/export:** Deferred until core billing features are complete.
+  - **Zero new dependencies** added in Phase 4.

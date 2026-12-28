@@ -258,11 +258,18 @@ export async function provisionBusiness(
       if (existingByKey.status === 'provisioning') {
         if (existingOwner.status !== 'active') {
           existingOwner.status = 'active';
+          existingOwner.provisioningKey = undefined;
+          await existingOwner.save();
+        } else if (existingOwner.provisioningKey) {
+          existingOwner.provisioningKey = undefined;
           await existingOwner.save();
         }
         existingByKey.status = 'active';
         existingByKey.revision = (existingByKey.revision || 0) + 1;
         await existingByKey.save();
+      } else if (existingOwner.provisioningKey) {
+        existingOwner.provisioningKey = undefined;
+        await existingOwner.save();
       }
 
       const audit = await recordActivity({
@@ -283,40 +290,81 @@ export async function provisionBusiness(
         auditRecorded: audit.recorded,
       };
     }
+
+    // Check whether an interrupted prior attempt left an orphaned suspended owner
+    // carrying this exact provisioningKey before creating the Business document.
+    const ownerByKey = await User.findOne({ provisioningKey });
+    if (ownerByKey) {
+      if (
+        ownerByKey.role !== 'business_owner' ||
+        ownerByKey.status !== 'suspended' ||
+        ownerByKey.email !== input.owner.email
+      ) {
+        throw new HttpError(
+          409,
+          'Idempotency-Key was already used with a different owner account.',
+          'IDEMPOTENCY_CONFLICT'
+        );
+      }
+      const linkedBiz = await Business.findOne({ ownerUserId: ownerByKey._id }).select('_id');
+      if (linkedBiz) {
+        throw new HttpError(
+          409,
+          'A business provisioning conflict occurred. Please retry.',
+          'PROVISIONING_CONFLICT'
+        );
+      }
+    }
   }
 
-  // Step 2: Ensure owner email does not already exist (never promote/reuse legacy accounts)
-  const existingEmail = await User.findOne({ email: input.owner.email }).select('_id');
+  // Step 2: Ensure owner email does not already exist (never promote/reuse legacy or unrelated accounts).
+  // Only recover an orphaned suspended owner created by this exact provisioningKey.
+  let owner: any = null;
+  let createdOwnerInThisCall = false;
+  const existingEmail = await User.findOne({ email: input.owner.email });
   if (existingEmail) {
-    throw new HttpError(
-      409,
-      'An account with this owner email already exists. Existing accounts cannot be reused.',
-      'EMAIL_EXISTS'
-    );
-  }
+    const canRecoverOrphan =
+      Boolean(provisioningKey) &&
+      existingEmail.provisioningKey === provisioningKey &&
+      existingEmail.role === 'business_owner' &&
+      existingEmail.status === 'suspended' &&
+      !(await Business.exists({ ownerUserId: existingEmail._id }));
 
-  // Step 3: Create owner in blocked `suspended` state with `mustChangePassword: true`
-  const passwordHash = await bcrypt.hash(input.owner.temporaryPassword, 10);
-  let owner: any;
-  try {
-    owner = await User.create({
-      name: input.owner.name,
-      email: input.owner.email,
-      passwordHash,
-      role: 'business_owner',
-      status: 'suspended',
-      authVersion: 0,
-      mustChangePassword: true,
-    });
-  } catch (err: any) {
-    if (err?.code === 11000) {
+    if (!canRecoverOrphan) {
       throw new HttpError(
         409,
-        'An account with this owner email already exists.',
+        'An account with this owner email already exists. Existing accounts cannot be reused.',
         'EMAIL_EXISTS'
       );
     }
-    throw err;
+    owner = existingEmail;
+  }
+
+  // Step 3: Create owner in blocked `suspended` state with `mustChangePassword: true`
+  if (!owner) {
+    const passwordHash = await bcrypt.hash(input.owner.temporaryPassword, 10);
+    try {
+      owner = await User.create({
+        name: input.owner.name,
+        email: input.owner.email,
+        passwordHash,
+        role: 'business_owner',
+        status: 'suspended',
+        authVersion: 0,
+        mustChangePassword: true,
+        ...(provisioningKey ? { provisioningKey } : {}),
+      });
+      createdOwnerInThisCall = true;
+    } catch (err: any) {
+      if (err?.code === 11000) {
+        throw new HttpError(
+          409,
+          'An account with this owner email already exists.',
+          'EMAIL_EXISTS'
+        );
+      }
+      throw err;
+    }
   }
 
   // Step 4: Create business in `provisioning` state
@@ -334,10 +382,17 @@ export async function provisionBusiness(
       documentDefaults: buildDocumentDefaults(input.company),
     });
   } catch (err: any) {
-    // Only clean up the owner account that THIS call just created (still suspended & unlinked).
-    await User.deleteOne({ _id: owner._id, status: 'suspended', role: 'business_owner' }).catch(
-      () => undefined
-    );
+    // Only clean up the owner account if THIS call created it and it is still unlinked & suspended.
+    if (createdOwnerInThisCall) {
+      const stillLinked = await Business.exists({ ownerUserId: owner._id }).catch(() => true);
+      if (!stillLinked) {
+        await User.deleteOne({
+          _id: owner._id,
+          status: 'suspended',
+          role: 'business_owner',
+        }).catch(() => undefined);
+      }
+    }
     if (err?.code === 11000) {
       if (provisioningKey) {
         const raced = await Business.findOne({ provisioningKey });
@@ -363,8 +418,10 @@ export async function provisionBusiness(
     throw err;
   }
 
-  // Step 5: Activate owner, then activate business (fail closed if interrupted)
+  // Step 5: Activate owner & clear temporary provisioning marker, then activate business
+  // (fail closed if interrupted: auth requires BOTH user & business active).
   owner.status = 'active';
+  owner.provisioningKey = undefined;
   await owner.save();
 
   business.status = 'active';
@@ -666,13 +723,13 @@ export async function updateBusinessStatus(
   businessId: string,
   input: { status: 'active' | 'suspended'; reason?: string; expectedRevision?: number }
 ) {
-  const business = await Business.findById(businessId);
-  if (!business) {
+  const existing = await Business.findById(businessId).select('ownerUserId status revision');
+  if (!existing) {
     throw new HttpError(404, 'Business not found.', 'NOT_FOUND');
   }
-  checkExpectedRevision(business, input.expectedRevision);
+  checkExpectedRevision(existing, input.expectedRevision);
 
-  const owner = await User.findById(business.ownerUserId);
+  const owner = await User.findById(existing.ownerUserId);
   if (!owner || owner.role !== 'business_owner') {
     throw new HttpError(
       409,
@@ -681,13 +738,27 @@ export async function updateBusinessStatus(
     );
   }
 
-  const previousStatus = business.status;
+  const previousStatus = existing.status;
 
   if (input.status === 'suspended') {
-    // Fail-closed ordering: suspend business first, then suspend owner and revoke sessions.
-    business.status = 'suspended';
-    business.revision = (business.revision || 0) + 1;
-    await business.save();
+    // Fail-closed ordering with atomic revision CAS when expectedRevision is supplied:
+    // suspend business first so access is blocked immediately even if owner update fails.
+    const filter: Record<string, unknown> = { _id: businessId };
+    if (input.expectedRevision !== undefined) {
+      filter.revision = input.expectedRevision;
+    }
+    const business = await Business.findOneAndUpdate(
+      filter,
+      { $set: { status: 'suspended' }, $inc: { revision: 1 } },
+      { new: true }
+    );
+    if (!business) {
+      throw new HttpError(
+        409,
+        'This business record was modified by another request. Reload and try again.',
+        'REVISION_CONFLICT'
+      );
+    }
 
     owner.status = 'suspended';
     owner.authVersion = (typeof owner.authVersion === 'number' ? owner.authVersion : 0) + 1;
@@ -712,14 +783,35 @@ export async function updateBusinessStatus(
     };
   }
 
-  // Reactivation: revoke any lingering old sessions first so previously revoked cookies stay dead.
+  // Reactivation: revoke any lingering old sessions BEFORE activating owner/business.
+  // Business becomes active last (atomic revision CAS when expectedRevision supplied),
+  // so any partial failure stays strictly fail-closed.
   owner.authVersion = (typeof owner.authVersion === 'number' ? owner.authVersion : 0) + 1;
   owner.status = 'active';
   await owner.save();
 
-  business.status = 'active';
-  business.revision = (business.revision || 0) + 1;
-  await business.save();
+  const filter: Record<string, unknown> = { _id: businessId };
+  if (input.expectedRevision !== undefined) {
+    filter.revision = input.expectedRevision;
+  }
+  const business = await Business.findOneAndUpdate(
+    filter,
+    { $set: { status: 'active' }, $inc: { revision: 1 } },
+    { new: true }
+  );
+  if (!business) {
+    // Roll owner back to suspended if CAS failed and business is still non-active.
+    const latest = await Business.findById(businessId).select('status');
+    if (!latest || latest.status !== 'active') {
+      owner.status = 'suspended';
+      await owner.save().catch(() => undefined);
+    }
+    throw new HttpError(
+      409,
+      'This business record was modified by another request. Reload and try again.',
+      'REVISION_CONFLICT'
+    );
+  }
 
   const audit = await recordActivity({
     actorUserId,

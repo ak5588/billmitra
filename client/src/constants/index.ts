@@ -4,7 +4,10 @@ export const STORAGE_KEYS = {
   // Legacy auth token keys (cleaned up on app startup; never written in V2)
   LEGACY_TOKEN: 'billmitra_token',
   LEGACY_USER: 'billmitra_current_user',
-  // User UI preferences (kept per account)
+  // Non-sensitive UI preferences
+  THEME_MODE: 'billmitra_theme_mode',
+  SIDEBAR_COLLAPSED: 'billmitra_sidebar_collapsed',
+  // Legacy user UI preferences (kept compatible)
   LOGO: 'billmitra_logo',
   SIGNATURE: 'billmitra_signature',
   COMPANY_NAME: 'billmitra_company_name',

@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from 'react';
+import { Button } from './Button';
 
 interface ConfirmDialogProps {
   open: boolean;
@@ -77,7 +78,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
 
   return (
     <div
-      className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4"
+      className="fixed inset-0 bg-black/60 backdrop-blur-[1px] z-50 flex items-center justify-center p-4"
       onClick={() => {
         if (!isBusy) onCancel();
       }}
@@ -87,35 +88,28 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
         role="dialog"
         aria-modal="true"
         aria-labelledby="confirm-dialog-title"
-        className="bg-white dark:bg-gray-800 rounded-xl shadow-2xl w-full max-w-md p-6 space-y-4"
+        aria-describedby="confirm-dialog-desc"
+        className="bg-[var(--bm-surface-elevated)] border border-[var(--bm-border)] rounded-xl shadow-2xl w-full max-w-md p-6 space-y-4 text-[var(--bm-text)]"
         onClick={(e) => e.stopPropagation()}
       >
-        <h2 id="confirm-dialog-title" className="text-lg font-semibold text-gray-900 dark:text-white">
+        <h2 id="confirm-dialog-title" className="text-lg font-semibold">
           {title}
         </h2>
-        <p className="text-sm text-gray-600 dark:text-gray-300">{description}</p>
+        <p id="confirm-dialog-desc" className="text-sm text-[var(--bm-text-secondary)]">
+          {description}
+        </p>
         {children}
         <div className="flex justify-end gap-3 pt-2">
-          <button
-            type="button"
-            disabled={isBusy}
-            onClick={onCancel}
-            className="px-4 py-2 text-sm font-medium rounded-md border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 disabled:opacity-50"
-          >
+          <Button variant="outline" disabled={isBusy} onClick={onCancel}>
             {cancelLabel}
-          </button>
-          <button
-            type="button"
-            disabled={isBusy}
+          </Button>
+          <Button
+            variant={variant === 'danger' ? 'danger' : 'primary'}
+            isLoading={isBusy}
             onClick={onConfirm}
-            className={`px-4 py-2 text-sm font-medium rounded-md text-white disabled:opacity-60 ${
-              variant === 'danger'
-                ? 'bg-red-600 hover:bg-red-700'
-                : 'bg-primary hover:bg-primary-dark'
-            }`}
           >
-            {isBusy ? 'Processing...' : confirmLabel}
-          </button>
+            {confirmLabel}
+          </Button>
         </div>
       </div>
     </div>

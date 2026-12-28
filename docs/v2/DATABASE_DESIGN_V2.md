@@ -1,29 +1,37 @@
 # Database design V2 — proposed, approval required before schema changes
 
+**As-built update (28 December 2026 — after Phase 4 implementation):**
+- **Implemented collections:** `users` (additive V2 fields + `unique_single_super_admin` + sparse unique `unique_user_provisioning_key`), `businesses`, `assets`, `activity_logs`, `customers`, `items`, plus preserved legacy `invoices` (untouched).
+- **Still proposed (NOT implemented):** `documents`, `templates`, `document_sequences`.
+- Local dev MongoDB is verified **standalone** (`setName: null`, transactions unavailable); multi-record provisioning uses the idempotent, fail-closed, recoverable state machine documented below.
+
 MongoDB Atlas + Mongoose. Continue existing users and invoices. Do not rename/drop existing fields or collections. Explicit collection names, schema versions, references and migrations are reviewed in Phase 0/1/5. Data example types below are conceptual, not committed Mongoose definitions. Use ObjectId for references, UTC Date timestamps, validated YYYY-MM-DD document dates in India business timezone, normalized strings, exact decimal inputs and integer paise totals (or reviewed equivalent Decimal128 representation). Do not mix float and minor units without a conversion contract.
 
 ## Collections
-| Collection | Purpose | Tenant scope |
-|---|---|---|
-| users (existing) | Email/password identity; additive role/status/authVersion | Owner via business relation; admin platform-wide |
-| businesses | Company profile, owner relationship, flags, document defaults, assigned templates | _id is tenant identity |
-| customers | Reusable customer master | businessId |
-| items | Reusable product/service/job-work catalog | businessId |
-| documents | V2 invoice/quotation/challan records | businessId |
-| templates | Admin-controlled immutable template versions | Global; assigned to business; only permitted versions accessible |
-| assets | Persistent compressed branding image versions (optional adapter) | businessId |
-| document_sequences | Atomic numbering counters | businessId + type + period |
-| activity_logs | Minimal administrative audit events | businessId when applicable |
-| invoices (existing) | Preserve V1 records and their original totals | existing user ownership + verified tenant mapping |
+| Collection | Purpose | Tenant scope | Status |
+|---|---|---|---|
+| users (existing) | Email/password identity; additive `role`, `status`, `authVersion`, `mustChangePassword`, temporary `provisioningKey` | Owner via `businesses.ownerUserId`; admin platform-wide | **Implemented (Phase 1–2)** |
+| businesses | Company profile, unique `ownerUserId`, `status`, `revision`, `provisioningKey`, `provisioningPayloadHash`, `visibility.showCompanyProfile`, `documentDefaults`, `branding` asset IDs | `_id` is tenant identity | **Implemented (Phase 2)** |
+| customers | Reusable customer master (`strict: 'throw'`, optimistic `revision`, archive/restore only) | `businessId` (immutable) | **Implemented (Phase 4)** |
+| items | Unified reusable product/service/job-work catalog (`Decimal128` `defaultRate`, partial unique `normalizedCode`, archive/restore only) | `businessId` (immutable) | **Implemented (Phase 4)** |
+| documents | V2 invoice/quotation/challan records | businessId | Proposed (Phase 5) |
+| templates | Admin-controlled immutable template versions | Global; assigned to business; only permitted versions accessible | Proposed (Phase 6) |
+| assets | Persistent compressed immutable branding images (`logo`, `signature`, `stamp`, `payment_qr`, `<= 512 KiB`, per-business dedup) | `businessId` | **Implemented (Phase 2)** |
+| document_sequences | Atomic numbering counters | businessId + type + period | Proposed (Phase 5) |
+| activity_logs | Minimal administrative audit events (no secrets/hashes/full bank account numbers/raw images) | `affectedBusinessId` | **Implemented (Phase 2)** |
+| invoices (existing) | Preserve V1 records and their original totals | existing user ownership | **Preserved read-only; routes return `403 LEGACY_MODULE_DISABLED`** |
 
 No membership collection, stock ledger, payments, subscription or permanent PDF records. Add only approved necessary collections.
 
 ## Proposed fields
-### users (additive; retain existing _id, name, email, passwordHash, createdAt, updatedAt)
-- role: super_admin | business_owner; legacy users without role treated as unprovisioned (no implicit admin).
-- status: active | suspended; authVersion: integer >= 0; mustChangePassword: boolean where approved.
-- Business link: choose ONE canonical unique relationship. Recommended businesses.ownerUserId unique, resolve via indexed lookup; a user cannot own multiple active businesses initially. Do not persist inconsistent reciprocal pointers without transactional invariants.
-- Unique normalized email index. Never expose passwordHash or raw credentials.
+### users (implemented Phase 1–2; retain existing `_id`, `name`, `email`, `passwordHash`, `createdAt`, `updatedAt`)
+- `role?: 'super_admin' | 'business_owner'` (no schema default; legacy users without role fail closed).
+- `status?: 'active' | 'suspended'` (no schema default; legacy users without status fail closed).
+- `authVersion?: number` (validated integer `>= 0`; incremented on logout, password change/reset, email change, suspend, reactivate).
+- `mustChangePassword?: boolean` (enforced in `authMiddleware`).
+- `provisioningKey?: string` (sparse unique index `unique_user_provisioning_key`; temporary marker set **only** on a newly created suspended `business_owner` during onboarding, cleared once the linked business becomes `active` so retries safely recover orphaned owners without ever matching unrelated or active users).
+- Partial unique index `unique_single_super_admin` (`role: 1`, `partialFilterExpression: { role: 'super_admin' }`).
+- Unique normalized `email` index. Never expose `passwordHash` or raw credentials.
 
 ### businesses
 - _id; ownerUserId (ref users, unique); status (provisioning/active/suspended); schemaVersion; createdAt, updatedAt.
@@ -33,13 +41,15 @@ No membership collection, stock ledger, payments, subscription or permanent PDF 
 - documentDefaults by type: terms, notes, optional columns/approved flags, prefix and numbering configuration; no owner-supplied override of admin-owned values.
 - assignedTemplates by type: immutable templateVersionId; assignment effective for future issuing only. Unassigned type cannot finalize; show setup-required.
 
-### customers
-- _id, businessId, name (required), contactPerson, phone, whatsapp, email optional, billingAddress, shippingAddress, GSTIN/PAN/state/stateCode optional as needed, notes, active flag, timestamps.
-- Index businessId + normalizedName; optional business-scoped search key and status/date index. Same customer names can be valid; don't enforce accidental name uniqueness. Archive rather than deleting references; historical snapshots do not depend on live master.
+### customers (implemented Phase 4; `strict: 'throw'`)
+- `_id`, `businessId` (ObjectId, immutable), `name` (required, max 160), `normalizedName`, `contactPerson` (max 120), `normalizedContactPerson` (lowercased trimmed, max 120), `phone` (max 30), `normalizedPhone` (digits only), `whatsapp` (max 30), `email` (lowercased, max 160), `gstin` (uppercased 15 chars), `pan` (uppercased 10 chars), structured `billingAddress` & `shippingAddress` (`line1`, `line2`, `city`, `state`, `stateCode`, `pinCode`), `notes` (max 1000), `active` (default `true`), `revision` (min `0`), `createdAt`, `updatedAt`.
+- Indexes: `customer_tenant_active_name` (`{ businessId: 1, active: 1, normalizedName: 1, _id: 1 }`), `customer_tenant_name`, `customer_tenant_contact_person`, `customer_tenant_phone`, `customer_tenant_gstin`, `customer_tenant_email`.
+- No uniqueness constraint (duplicate detection is advisory, tenant-scoped, includes archived matches, excludes self on edit). Archive/restore only; no permanent deletion.
 
-### items
-- _id, businessId, type (product/service/job_work), name, description, optional code, HSN/SAC code string, unit, defaultRate decimal INR, tax treatment and rate, inclusive/exclusive price flag; active, timestamps.
-- Index businessId + normalizedName, businessId + active. Optional nonempty code uniqueness per tenant requires approval and duplicate audit. No stock count or automatic decrement.
+### items (implemented Phase 4; `strict: 'throw'`)
+- `_id`, `businessId` (ObjectId, immutable), `type` (`'product' | 'service' | 'job_work'`, required), `name` (required, max 160), `normalizedName`, `code` (display preserved, max 60), `normalizedCode` (stored ONLY when non-empty, lowercased), `description` (max 1000), `unit` (max 30), `defaultRate` (`Decimal128 | null`, up to 4 decimals, max `999999999.9999`), `hsnSacCode` (digits-only string preserving leading zeroes, max 16), `active` (default `true`), `revision` (min `0`), `createdAt`, `updatedAt`.
+- Indexes: `item_tenant_active_type_name` (`{ businessId: 1, active: 1, type: 1, normalizedName: 1, _id: 1 }`), `item_tenant_active_name` (`{ businessId: 1, active: 1, normalizedName: 1, _id: 1 }`), partial unique `unique_business_item_code` (`{ businessId: 1, normalizedCode: 1 }`, `partialFilterExpression: { normalizedCode: { $type: 'string', $gt: '' } }`).
+- GST tax rates, tax treatments, stock quantities, and document snapshots are NOT implemented in Phase 4 (deferred to Phase 5+).
 
 ### documents
 - _id, schemaVersion, businessId, createdByUserId; type invoice|quotation|challan; status draft|issued|cancelled (P06/P17); revision for optimistic update, timestamps.

@@ -147,4 +147,30 @@ Compared before and after Phase 2 on `mongodb://localhost:27017/billmitra`:
   4. Toggle visibility back on → refresh owner → verify read-only profile and branding images load.
   5. Test Suspend → verify owner is immediately blocked; test Reactivate → verify old session stays invalid; test Password Reset.
   6. Test desktop + mobile widths and keyboard navigation (Tab/Shift+Tab/Esc in dialogs).
-- **Phase 3 Prerequisites:** Owner review of Phase 2 manual checklist and explicit approval for `P11` (URL routing, responsive business/admin shell, local bundled Tailwind CSS/fonts, reusable accessible primitives).
+## 12. Final Reliability Verification Addendum (28 December 2026)
+
+### Issues Identified & Corrected
+1. **Orphaned suspended owner bug in `provisionBusiness`:** A hard crash after `User.create` and before `Business.create` previously left a suspended owner blocking idempotent retries with `409 EMAIL_EXISTS`.
+   - **Fix:** Added optional additive `provisioningKey` (sparse unique index `unique_user_provisioning_key`) on `User.ts`. During retry with the **exact matching** `Idempotency-Key`, `email`, `role: 'business_owner'`, `status: 'suspended'`, and zero linked businesses, `provisionBusiness` safely resumes creating the business and clears `owner.provisioningKey` once active. Legacy/unrelated accounts are never reused.
+2. **Client `Idempotency-Key` rotation bug in `CreateBusinessForm.tsx`:** Editing identity fields after a validation/conflict error reused the old `Idempotency-Key`, causing `409 IDEMPOTENCY_CONFLICT`.
+   - **Fix:** Preserves the same `Idempotency-Key` for identical retries; rotates only if `companyName`, `ownerName`, `ownerEmail`, or `showCompanyProfile` changes.
+3. **Concurrent status transition race in `updateBusinessStatus`:** `business.save()` lacked atomic compare-and-set.
+   - **Fix:** Updated `suspend` and `reactivate` to use atomic `Business.findOneAndUpdate({ _id, revision })` when `expectedRevision` is provided (with fail-closed rollback on reactivation CAS conflict).
+
+### Failure Scenarios Verified (`server/src/tests/phase2-reliability.test.ts`)
+- Hard crash after owner creation, before business creation → fail-closed (`403 ACCOUNT_SUSPENDED`), different key rejected, different email rejected, matching retry recovers cleanly & clears `provisioningKey`: **PASS**
+- Crash after business creation (`provisioning`), before owner activation → fail-closed, retry recovers: **PASS**
+- Crash after owner activation, before business activation → fail-closed (`403 BUSINESS_PROVISIONING`), retry recovers: **PASS**
+- Audit write failure on `business_created` → returns `auditRecorded: false`, retry backfills missing audit row without duplicating business/owner/audit log: **PASS**
+- Concurrent onboarding requests (same & different keys) → exactly 1 business and 1 owner created: **PASS**
+- Partial suspension, partial reactivation, concurrent `suspend` vs `reactivate` CAS race, repeated suspend, and independently suspended owner → strictly fail-closed & old cookies rejected: **PASS**
+
+### Remaining Architectural Limitation (Audit Recovery)
+- `business_created` audit recovery is **already safe and idempotent** on retry.
+- Non-provisioning mutations (`profile`, `owner`, `status`, `visibility`, `reset-password`, `assets`) currently return `auditRecorded: false` if `ActivityLog.create` fails after the primary write on standalone MongoDB. Guaranteeing zero lost audit rows for those mutations requires either MongoDB replica-set multi-document transactions (standard on Atlas) or a future owner-approved pending-audit/outbox design. No background workers or new collections were introduced.
+
+### Post-Fix Verification Totals
+- `npm run typecheck`: **PASS** (0 errors)
+- `npm run build`: **PASS** (`client/dist/assets/index-Ci7myz8W.js` 270.32 kB, `server/dist/server.js`)
+- `npm --prefix server test`: **PASS** (`15/15` tests across `3/3` suites)
+- Local DB & Git safety check: unchanged (`2` unprovisioned users + `1` active `super_admin`; `4` invoices `totalAmount: 1050`, `totalTax: 50`; `server/.env` & `3` PDFs local and untracked).

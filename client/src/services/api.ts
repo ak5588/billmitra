@@ -7,12 +7,22 @@ export const API_URL = (import.meta.env.VITE_API_URL || DEFAULT_API_URL).replace
 export class ApiError extends Error {
   status: number;
   code: string;
+  fieldErrors?: Record<string, string>;
+  data?: Record<string, unknown>;
 
-  constructor(message: string, status: number, code = 'API_ERROR') {
+  constructor(
+    message: string,
+    status: number,
+    code = 'API_ERROR',
+    fieldErrors?: Record<string, string>,
+    data?: Record<string, unknown>
+  ) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
     this.code = code;
+    this.fieldErrors = fieldErrors;
+    this.data = data;
   }
 }
 
@@ -55,7 +65,17 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
         (data && typeof data.message === 'string' && data.message) ||
         `Request failed with status ${res.status}.`;
       const code = (data && typeof data.code === 'string' && data.code) || 'API_ERROR';
-      throw new ApiError(message, res.status, code);
+      const fieldErrors =
+        data && typeof data.fieldErrors === 'object' && data.fieldErrors !== null
+          ? (data.fieldErrors as Record<string, string>)
+          : undefined;
+      throw new ApiError(
+        message,
+        res.status,
+        code,
+        fieldErrors,
+        data && typeof data === 'object' ? (data as Record<string, unknown>) : undefined
+      );
     }
 
     return data as T;

@@ -11,6 +11,8 @@ import { createV2AuthRouter } from './routes/v2/auth';
 import { createV2AdminRouter } from './routes/v2/admin';
 import { createV2BusinessRouter } from './routes/v2/business';
 import { createV2AssetsRouter } from './routes/v2/assets';
+import { createV2CustomersRouter } from './routes/v2/customers';
+import { createV2ItemsRouter } from './routes/v2/items';
 import { createLegacyInvoiceRouter } from './routes/invoice';
 
 export interface CreateAppOptions {
@@ -74,6 +76,8 @@ export function createApp(options: CreateAppOptions = {}) {
   app.use('/api/v2/admin', createV2AdminRouter(config));
   app.use('/api/v2/business', createV2BusinessRouter(config));
   app.use('/api/v2/assets', createV2AssetsRouter(config));
+  app.use('/api/v2/customers', createV2CustomersRouter(config));
+  app.use('/api/v2/items', createV2ItemsRouter(config));
 
   // Hardened legacy routes (no signup, no query tokens, no Bearer bypass, legacy invoices disabled)
   app.use('/auth', createLegacyAuthRouter(config));

@@ -22,8 +22,8 @@ Single owner per business. One account per business is the initial requirement; 
 | ADM-02 | Company profile managed by admin | Admin edits validated legal/business identity, address, contacts and branding; owner cannot change via direct requests. |
 | ADM-03 | Profile visibility toggle | Owner can view the separate Company Profile page only when allowed; required issuer details remain on documents. |
 | ADM-04 | Fixed per-business templates | Admin previews and assigns one supported invoice, quotation and challan template; editor has no free selector. |
-| MSTR-01 | Customer/client master | Search, create, update and reuse customer info; historical documents independent of later edits. |
-| MSTR-02 | Item/service/job-work catalog | Search/create/update descriptions, units, rates and tax defaults; no stock movement or purchase workflow. |
+| MSTR-01 | Customer/client master | Search, create, update, archive/restore customer info with advisory duplicate confirmation; historical documents independent of later edits (**Phase 4 implemented; awaiting manual QA**). |
+| MSTR-02 | Item/service/job-work catalog | Unified catalog (`product`, `service`, `job_work`), optional unique code, custom units, optional exact `Decimal128` rate (0–4 decimals), optional leading-zero HSN/SAC; no stock movement or GST calculations (**Phase 4 implemented; awaiting manual QA**). |
 | DOC-01 | Invoice | User selects GST or non-GST mode when permitted, selects customer, adds catalog or manual lines, sees totals and saves. |
 | DOC-02 | Quotation | User prepares clear itemized quote with applicable taxes/terms; not counted as an issued invoice. |
 | DOC-03 | Delivery challan | User prepares a delivery/job-work document with recipient/delivery details and quantities; distinct validation and tax treatment. |
