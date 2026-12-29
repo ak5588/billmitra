@@ -1,9 +1,23 @@
 import { Request, Response, NextFunction } from 'express';
 import { HttpError } from '../utils/httpError';
 
+const RESERVED_ERROR_KEYS = new Set(['code', 'message', 'fieldErrors', 'status', 'stack', 'requestId']);
+
+function sanitizeErrorDetails(details?: Record<string, unknown>): Record<string, unknown> {
+  if (!details) return {};
+  const safe: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(details)) {
+    if (!RESERVED_ERROR_KEYS.has(key)) {
+      safe[key] = value;
+    }
+  }
+  return safe;
+}
+
 export function errorHandler(err: any, _req: Request, res: Response, _next: NextFunction) {
   if (err instanceof HttpError) {
     return res.status(err.status).json({
+      ...sanitizeErrorDetails(err.details),
       code: err.code,
       message: err.message,
       ...(err.fieldErrors ? { fieldErrors: err.fieldErrors } : {}),

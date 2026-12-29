@@ -1,6 +1,6 @@
 # Incremental implementation roadmap
 
-Status: **Phase 0 planning pack prepared; repository audit and owner review pending. No V2 implementation authorized.** Phases are dependencies, not an instruction to execute all. A new implementation prompt must specifically authorize a phase. Keep old routes/data working safely as required during staged migration; no live rollout until security and end-to-end release checks pass.
+Status: **Phases 0–5 completed and manually accepted by the owner; Phase 6 implemented and build/integration verified (awaiting owner manual acceptance). Phase 7 is not authorized.** Real GST invoicing remains blocked (`realIssuanceEnabled: false`) pending Phase 7 invoice workflow and qualified GST statutory review.
 
 | Phase | Scope / requirements | Acceptance gate |
 |---|---|---|

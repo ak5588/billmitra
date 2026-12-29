@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { adminService } from '../services/adminService';
+import { Pagination } from '../../../components/ui/Pagination';
+import { EmptyState, ErrorState, LoadingState } from '../../../components/ui/FeedbackStates';
 import type { ActivityAction, ActivityLogItem } from '../types';
 
 interface ActivityLogListProps {
@@ -15,6 +17,12 @@ const ACTION_LABELS: Record<ActivityAction, string> = {
   owner_password_reset: 'Owner Password Reset',
   visibility_updated: 'Profile Visibility Updated',
   branding_asset_updated: 'Branding Asset Updated',
+  document_sequence_configured: 'Numbering Configured',
+  template_created: 'Template Created',
+  template_published: 'Template Published',
+  template_retired: 'Template Retired',
+  template_assigned: 'Template Assigned',
+  template_assignment_cleared: 'Template Assignment Cleared',
 };
 
 export const ActivityLogList: React.FC<ActivityLogListProps> = ({ businessId }) => {
@@ -59,10 +67,10 @@ export const ActivityLogList: React.FC<ActivityLogListProps> = ({ businessId }) 
     <div className="space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h3 className="text-lg font-semibold text-gray-900 dark:text-white">
+          <h2 className="text-lg font-semibold text-[var(--bm-text)]">
             Administrative Activity History
-          </h3>
-          <p className="text-xs text-gray-500 dark:text-gray-400">
+          </h2>
+          <p className="text-xs text-[var(--bm-text-muted)]">
             {total} {total === 1 ? 'event' : 'events'} recorded (sensitive credentials excluded)
           </p>
         </div>
@@ -73,7 +81,7 @@ export const ActivityLogList: React.FC<ActivityLogListProps> = ({ businessId }) 
             setActionFilter(e.target.value as ActivityAction | 'all');
             setPage(1);
           }}
-          className="px-3 py-2 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-sm text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-primary"
+          className="px-3 py-2 rounded-lg border border-[var(--bm-border-strong)] bg-[var(--bm-input-bg)] text-sm text-[var(--bm-text)] min-h-[40px]"
         >
           <option value="all">All Actions</option>
           {(Object.keys(ACTION_LABELS) as ActivityAction[]).map((action) => (
@@ -84,60 +92,69 @@ export const ActivityLogList: React.FC<ActivityLogListProps> = ({ businessId }) 
         </select>
       </div>
 
-      <div className="bg-white dark:bg-gray-800 rounded-xl shadow overflow-hidden">
-        {error && (
-          <div role="alert" className="m-4 p-3 rounded-md bg-red-50 dark:bg-red-900/30 text-sm text-red-700 dark:text-red-300">
-            {error}
-          </div>
-        )}
+      {error && <ErrorState message={error} onRetry={() => void loadLogs()} />}
 
+      <div className="bg-[var(--bm-surface)] border border-[var(--bm-border)] rounded-xl overflow-hidden">
         {isLoading ? (
-          <div className="p-8 text-center text-sm text-gray-500">Loading activity...</div>
-        ) : items.length === 0 ? (
-          <div className="p-8 text-center text-sm text-gray-500">No activity recorded yet.</div>
+          <LoadingState message="Loading activity..." />
+        ) : error ? null : items.length === 0 ? (
+          <EmptyState title="No activity recorded yet" />
         ) : (
           <>
-            <ul className="divide-y dark:divide-gray-700">
+            <ul className="divide-y divide-[var(--bm-border)]">
               {items.map((log) => (
-                <li key={log.id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-sm">
-                  <div className="space-y-1">
-                    <div className="font-medium text-gray-900 dark:text-white">
-                      {ACTION_LABELS[log.action] || log.action}
+                <li
+                  key={log.id}
+                  className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-sm"
+                >
+                  <div className="space-y-1 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="font-medium text-[var(--bm-text)]">
+                        {ACTION_LABELS[log.action] || log.action}
+                      </p>
+                      <span
+                        className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium ${
+                          log.scope === 'platform' || !log.affectedBusinessId
+                            ? 'bg-[var(--bm-primary-soft)] text-[var(--bm-primary-soft-text)]'
+                            : 'bg-[var(--bm-surface-muted)] text-[var(--bm-text-secondary)]'
+                        }`}
+                      >
+                        {log.scope === 'platform' || !log.affectedBusinessId ? 'Platform' : 'Business'}
+                      </span>
                     </div>
-                    <div className="text-xs text-gray-500 dark:text-gray-400">
-                      Business ID: <span className="font-mono">{log.affectedBusinessId}</span>
+                    <p className="text-xs text-[var(--bm-text-muted)] break-all">
+                      {log.scope === 'platform' || !log.affectedBusinessId ? (
+                        <>
+                          Target:{' '}
+                          <span className="font-mono">
+                            {log.metadata.templateKey
+                              ? `${String(log.metadata.templateKey)} v${String(log.metadata.versionNumber ?? '')}`
+                              : log.targetId || 'Platform'}
+                          </span>
+                        </>
+                      ) : (
+                        <>
+                          Business:{' '}
+                          <span className="font-medium text-[var(--bm-text-secondary)]">
+                            {log.affectedBusinessName || log.affectedBusinessId}
+                          </span>
+                          {log.affectedBusinessName && (
+                            <span className="ml-1 font-mono">({log.affectedBusinessId})</span>
+                          )}
+                        </>
+                      )}
                       {Object.keys(log.metadata).length > 0 && (
                         <span className="ml-2 font-mono">{JSON.stringify(log.metadata)}</span>
                       )}
-                    </div>
+                    </p>
                   </div>
-                  <div className="text-xs text-gray-500 dark:text-gray-400 whitespace-nowrap">
+                  <div className="text-xs text-[var(--bm-text-muted)] whitespace-nowrap shrink-0">
                     {new Date(log.createdAt).toLocaleString('en-IN')}
                   </div>
                 </li>
               ))}
             </ul>
-            <div className="px-4 py-3 border-t dark:border-gray-700 flex items-center justify-between text-sm">
-              <span className="text-gray-500">Page {page}</span>
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  disabled={page <= 1}
-                  onClick={() => setPage((p) => Math.max(1, p - 1))}
-                  className="px-3 py-1 rounded border dark:border-gray-600 disabled:opacity-40"
-                >
-                  Previous
-                </button>
-                <button
-                  type="button"
-                  disabled={!hasMore}
-                  onClick={() => setPage((p) => p + 1)}
-                  className="px-3 py-1 rounded border dark:border-gray-600 disabled:opacity-40"
-                >
-                  Next
-                </button>
-              </div>
-            </div>
+            <Pagination page={page} hasMore={hasMore} total={total} onPageChange={setPage} />
           </>
         )}
       </div>

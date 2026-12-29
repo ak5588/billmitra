@@ -2,6 +2,7 @@ export type TemplateId = 'modern' | 'clean' | 'professional' | 'creative' | 'min
 export type AppView = 'creator' | 'saved';
 export type MobileView = 'form' | 'preview';
 export type Theme = 'light' | 'dark';
+export type ThemeMode = 'light' | 'dark' | 'system';
 export type UserRole = 'super_admin' | 'business_owner';
 export type UserStatus = 'active' | 'suspended';
 

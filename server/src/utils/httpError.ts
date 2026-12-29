@@ -2,12 +2,14 @@ export class HttpError extends Error {
   status: number;
   code: string;
   fieldErrors?: Record<string, string>;
+  details?: Record<string, unknown>;
 
   constructor(
     status: number,
     message: string,
     code?: string,
-    fieldErrors?: Record<string, string>
+    fieldErrors?: Record<string, string>,
+    details?: Record<string, unknown>
   ) {
     super(message);
     this.name = 'HttpError';
@@ -15,6 +17,9 @@ export class HttpError extends Error {
     this.code = code || defaultCodeForStatus(status);
     if (fieldErrors) {
       this.fieldErrors = fieldErrors;
+    }
+    if (details) {
+      this.details = details;
     }
   }
 }

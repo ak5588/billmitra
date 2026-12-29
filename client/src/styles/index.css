@@ -1,0 +1,134 @@
+@import "tailwindcss";
+@import "@fontsource/poppins/400.css";
+@import "@fontsource/poppins/500.css";
+@import "@fontsource/poppins/600.css";
+@import "@fontsource/poppins/700.css";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-sans: "Poppins", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --color-primary: #2563eb;
+  --color-primary-light: #60a5fa;
+  --color-primary-dark: #1d4ed8;
+  --color-navy: #172554;
+  --color-secondary: #f97316;
+}
+
+/* Light Theme Semantic Tokens (Navy & Blue) */
+:root {
+  color-scheme: light;
+  --bm-nav-bg: #172554;
+  --bm-nav-hover: #1e3a8a;
+  --bm-nav-active: #2563eb;
+  --bm-nav-text: #f1f5f9;
+  --bm-nav-muted: #94a3b8;
+  --bm-nav-border: rgba(255, 255, 255, 0.1);
+
+  --bm-primary: #2563eb;
+  --bm-primary-hover: #1d4ed8;
+  --bm-primary-soft: #dbeafe;
+  --bm-primary-soft-text: #1d4ed8;
+
+  --bm-bg: #f8fafc;
+  --bm-surface: #ffffff;
+  --bm-surface-elevated: #ffffff;
+  --bm-surface-muted: #f1f5f9;
+
+  --bm-text: #1e293b;
+  --bm-text-secondary: #475569;
+  --bm-text-muted: #64748b;
+
+  --bm-border: #e2e8f0;
+  --bm-border-strong: #cbd5e1;
+
+  --bm-input-bg: #ffffff;
+  --bm-focus-ring: #2563eb;
+
+  --bm-success: #16a34a;
+  --bm-success-soft: #dcfce7;
+  --bm-success-text: #166534;
+
+  --bm-warning: #d97706;
+  --bm-warning-soft: #fef3c7;
+  --bm-warning-text: #92400e;
+
+  --bm-danger: #dc2626;
+  --bm-danger-hover: #b91c1c;
+  --bm-danger-soft: #fee2e2;
+  --bm-danger-text: #991b1b;
+}
+
+/* Dark Theme Semantic Tokens (Intentional Navy/Slate Surfaces) */
+.dark {
+  color-scheme: dark;
+  --bm-nav-bg: #0f172a;
+  --bm-nav-hover: #1e293b;
+  --bm-nav-active: #2563eb;
+  --bm-nav-text: #f8fafc;
+  --bm-nav-muted: #94a3b8;
+  --bm-nav-border: rgba(148, 163, 184, 0.14);
+
+  --bm-primary: #3b82f6;
+  --bm-primary-hover: #2563eb;
+  --bm-primary-soft: rgba(59, 130, 246, 0.18);
+  --bm-primary-soft-text: #93c5fd;
+
+  --bm-bg: #0b1120;
+  --bm-surface: #111827;
+  --bm-surface-elevated: #1e293b;
+  --bm-surface-muted: #1e293b;
+
+  --bm-text: #f1f5f9;
+  --bm-text-secondary: #cbd5e1;
+  --bm-text-muted: #94a3b8;
+
+  --bm-border: #1e293b;
+  --bm-border-strong: #334155;
+
+  --bm-input-bg: #0f172a;
+  --bm-focus-ring: #60a5fa;
+
+  --bm-success: #22c55e;
+  --bm-success-soft: rgba(34, 197, 94, 0.16);
+  --bm-success-text: #86efac;
+
+  --bm-warning: #f59e0b;
+  --bm-warning-soft: rgba(245, 158, 11, 0.16);
+  --bm-warning-text: #fcd34d;
+
+  --bm-danger: #ef4444;
+  --bm-danger-hover: #dc2626;
+  --bm-danger-soft: rgba(239, 68, 68, 0.16);
+  --bm-danger-text: #fca5a5;
+}
+
+@layer base {
+  html,
+  body {
+    font-family: var(--font-sans);
+    background-color: var(--bm-bg);
+    color: var(--bm-text);
+    overflow-x: clip;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--bm-focus-ring);
+    outline-offset: 2px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+.safe-pb {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}

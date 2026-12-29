@@ -1,5 +1,7 @@
 export type BusinessStatus = 'provisioning' | 'active' | 'suspended';
 export type TaxMode = 'gst' | 'non_gst';
+export type RegistrationCategory = 'unregistered' | 'regular_gst' | 'composition';
+export type DocumentType = 'invoice' | 'quotation' | 'challan';
 export type AssetKind = 'logo' | 'signature' | 'stamp' | 'payment_qr';
 
 export type ActivityAction =
@@ -10,7 +12,13 @@ export type ActivityAction =
   | 'business_reactivated'
   | 'owner_password_reset'
   | 'visibility_updated'
-  | 'branding_asset_updated';
+  | 'branding_asset_updated'
+  | 'document_sequence_configured'
+  | 'template_created'
+  | 'template_published'
+  | 'template_retired'
+  | 'template_assigned'
+  | 'template_assignment_cleared';
 
 export interface CompanyAddress {
   line1: string;
@@ -27,6 +35,27 @@ export interface CompanyTax {
   gstin: string;
   pan: string;
   defaultTaxMode: TaxMode;
+  registrationCategory?: RegistrationCategory | null;
+  registrationStateCode?: string;
+  permittedTaxModes?: TaxMode[];
+  permittedGstRates?: string[];
+}
+
+export interface DocumentSequenceDTO {
+  id: string;
+  businessId: string;
+  documentType: DocumentType;
+  financialYear: string;
+  series: string;
+  prefix: string;
+  startingNumber: number;
+  lastAllocated: number;
+  nextPreview: string | null;
+  sequenceVersion: number;
+  configLocked: boolean;
+  hasPendingReservation: boolean;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface CompanyBanking {
@@ -92,6 +121,7 @@ export interface BusinessDetailDTO {
   schemaVersion: number;
   company: CompanyDetails;
   branding: CompanyBranding;
+  assignedTemplates?: Record<DocumentType, string | null>;
   visibility: {
     showCompanyProfile: boolean;
   };
@@ -109,10 +139,14 @@ export interface PaginatedResponse<T> {
   hasMore: boolean;
 }
 
+export type ActivityScope = 'business' | 'platform';
+
 export interface ActivityLogItem {
   id: string;
   actorUserId: string;
-  affectedBusinessId: string;
+  scope?: ActivityScope;
+  affectedBusinessId: string | null;
+  affectedBusinessName?: string | null;
   action: ActivityAction;
   targetId: string | null;
   outcome: 'success' | 'partial';

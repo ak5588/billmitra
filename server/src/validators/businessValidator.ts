@@ -1,16 +1,24 @@
 import mongoose from 'mongoose';
 import { HttpError } from '../utils/httpError';
 import { validateEmail, validateNewPassword } from './authValidator';
+import { isValidDomesticStateCode } from '../domain/documents/validation/indiaStates';
+import { parseExactDecimalString } from '../domain/documents/calculation/decimal';
 import type {
   ActivityAction,
   AssetKind,
   BusinessStatus,
   CompanyProfileInput,
+  RegistrationCategory,
   TaxMode,
 } from '../types/business';
 
 const VALID_BUSINESS_STATUSES = new Set<BusinessStatus>(['provisioning', 'active', 'suspended']);
 const VALID_TAX_MODES = new Set<TaxMode>(['gst', 'non_gst']);
+const VALID_REG_CATEGORIES = new Set<RegistrationCategory>([
+  'unregistered',
+  'regular_gst',
+  'composition',
+]);
 const VALID_ASSET_KINDS = new Set<AssetKind>(['logo', 'signature', 'stamp', 'payment_qr']);
 const VALID_ACTIVITY_ACTIONS = new Set<ActivityAction>([
   'business_created',
@@ -21,6 +29,12 @@ const VALID_ACTIVITY_ACTIONS = new Set<ActivityAction>([
   'owner_password_reset',
   'visibility_updated',
   'branding_asset_updated',
+  'document_sequence_configured',
+  'template_created',
+  'template_published',
+  'template_retired',
+  'template_assigned',
+  'template_assignment_cleared',
 ]);
 
 const OPTIONAL_EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -197,7 +211,107 @@ export function validateCompanyProfileInput(
       }
       defaultTaxMode = raw.tax.defaultTaxMode as TaxMode;
     }
-    tax = { gstin, pan, defaultTaxMode };
+
+    let registrationCategory: RegistrationCategory | null | undefined;
+    if (raw.tax.registrationCategory !== undefined) {
+      if (raw.tax.registrationCategory === null || raw.tax.registrationCategory === '') {
+        registrationCategory = null;
+      } else if (
+        typeof raw.tax.registrationCategory !== 'string' ||
+        !VALID_REG_CATEGORIES.has(raw.tax.registrationCategory as RegistrationCategory)
+      ) {
+        throw new HttpError(
+          400,
+          'registrationCategory must be "unregistered", "regular_gst", "composition", or null.',
+          'VALIDATION_ERROR',
+          { 'tax.registrationCategory': 'Invalid registration category.' }
+        );
+      } else {
+        registrationCategory = raw.tax.registrationCategory as RegistrationCategory;
+      }
+    }
+
+    const registrationStateCode = optionalTrimmedString(
+      raw.tax.registrationStateCode,
+      10,
+      'tax.registrationStateCode'
+    );
+    if (registrationStateCode && !isValidDomesticStateCode(registrationStateCode)) {
+      throw new HttpError(
+        400,
+        'Invalid or unsupported domestic GST state/UT code.',
+        'VALIDATION_ERROR',
+        { 'tax.registrationStateCode': 'Enter a valid 2-digit Indian GST state/UT code.' }
+      );
+    }
+
+    let permittedTaxModes: TaxMode[] | undefined;
+    if (raw.tax.permittedTaxModes !== undefined) {
+      if (!Array.isArray(raw.tax.permittedTaxModes) || raw.tax.permittedTaxModes.length > 2) {
+        throw new HttpError(
+          400,
+          'permittedTaxModes must be an array of "gst" and/or "non_gst".',
+          'VALIDATION_ERROR'
+        );
+      }
+      const unique = new Set<TaxMode>();
+      for (const m of raw.tax.permittedTaxModes) {
+        if (typeof m !== 'string' || !VALID_TAX_MODES.has(m as TaxMode)) {
+          throw new HttpError(
+            400,
+            'permittedTaxModes may only contain "gst" or "non_gst".',
+            'VALIDATION_ERROR'
+          );
+        }
+        unique.add(m as TaxMode);
+      }
+      permittedTaxModes = Array.from(unique);
+    }
+
+    let permittedGstRates: string[] | undefined;
+    if (raw.tax.permittedGstRates !== undefined) {
+      if (!Array.isArray(raw.tax.permittedGstRates) || raw.tax.permittedGstRates.length > 20) {
+        throw new HttpError(
+          400,
+          'permittedGstRates must be an array of up to 20 exact decimal rate strings.',
+          'VALIDATION_ERROR'
+        );
+      }
+      const seen = new Set<string>();
+      const cleaned: string[] = [];
+      for (const r of raw.tax.permittedGstRates) {
+        try {
+          const parsed = parseExactDecimalString(r, {
+            field: 'tax.permittedGstRates',
+            maxDecimals: 2,
+            maxValue: '100',
+            allowZero: true,
+          });
+          if (!seen.has(parsed.value.toString())) {
+            seen.add(parsed.value.toString());
+            cleaned.push(parsed.canonical);
+          }
+        } catch (err) {
+          throw new HttpError(
+            400,
+            err instanceof Error ? err.message : 'Invalid permitted GST rate.',
+            'VALIDATION_ERROR',
+            { 'tax.permittedGstRates': 'Use decimal strings between 0 and 100 (max 2 decimals).' }
+          );
+        }
+      }
+      permittedGstRates = cleaned;
+    }
+
+    tax = {
+      gstin,
+      pan,
+      defaultTaxMode,
+      registrationCategory,
+      registrationStateCode,
+      permittedTaxModes,
+      permittedGstRates,
+    };
   }
 
   let banking: CompanyProfileInput['banking'];

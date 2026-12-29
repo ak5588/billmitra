@@ -2,37 +2,27 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>BillMitra – Simplifying Billing for Every Business</title>
-    <script src="https://cdn.tailwindcss.com"></script>
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-
+    <!-- Pre-paint theme class to avoid light/dark flash on reload -->
     <script>
-      tailwind.config = {
-        darkMode: 'class',
-        theme: {
-          extend: {
-            fontFamily: {
-              sans: ['Poppins', 'sans-serif'],
-            },
-            colors: {
-              primary: {
-                DEFAULT: '#3b82f6',
-                light: '#60a5fa',
-                dark: '#2563eb',
-              },
-              secondary: '#f97316',
-            },
-          },
-        },
-      }
+      (function () {
+        try {
+          var mode = localStorage.getItem('billmitra_theme_mode');
+          var isDark =
+            mode === 'dark' ||
+            ((!mode || mode === 'system') &&
+              window.matchMedia &&
+              window.matchMedia('(prefers-color-scheme: dark)').matches);
+          if (isDark) document.documentElement.classList.add('dark');
+        } catch (e) {}
+      })();
     </script>
+    <!-- Legacy jsPDF script retained per Phase 3 boundaries (document engine migrates in later phases) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
   </head>
 
-  <body class="bg-gray-100 dark:bg-gray-900 transition-colors duration-300">
+  <body class="bg-[var(--bm-bg)] text-[var(--bm-text)] antialiased">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

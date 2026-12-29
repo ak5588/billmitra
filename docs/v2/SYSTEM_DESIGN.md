@@ -1,4 +1,9 @@
-# Target system design (proposed, not implemented)
+# Target system design (Phase 1–2 implemented; Phase 3+ proposed)
+
+**As-built note (28 December 2026 — after Phase 5):**
+- **Implemented:** Modular monolith (`client/` + `server/`), React Router v7, `ThemeProvider`, `AuthProvider`, local Tailwind CSS v4 + `@fontsource/poppins`, HttpOnly cookie JWT (`HS256`), CSRF/Origin guard, `helmet`, rate limiting, `businesses` (additive tax config) + `assets` (`sharp`) + `activity_logs` + `customers` + `items` (additive optional tax defaults) + `documents` + `document_sequences`, pure `decimal.js` `INR_LINE_V1` calculator, Indian FY (`Asia/Kolkata`) numbering, and standalone-safe 5-stage recoverable issuance behind Phase 6 template feature gate.
+- **Still proposed (NOT implemented):** Template registry/renderer (Phase 6), invoice/quotation/challan UIs, document history, PDF/print/WhatsApp/email, dashboards, deployment.
+- **Known limitation:** On standalone MongoDB (without replica-set transactions), non-provisioning admin mutations return `auditRecorded: false` if `ActivityLog.create` fails after the primary write; full atomic audit guarantees require replica-set transactions (standard on Atlas) or a future approved pending-audit/outbox mechanism.
 
 ## Architecture
 Keep a single modular monolith. Both roles use the same SPA and API. Independent client/server package manifests and lockfiles; existing root scripts retained. No npm workspaces, Nx, Turborepo, microservices, Redis or Kubernetes for initial scope.
@@ -79,3 +84,10 @@ Bound page size and document lines/asset size; projections for list cards; query
 
 ## Architectural responsibilities
 Client presentation and live estimate; server authoritative validation and calculation; MongoDB source of truth; renderer only presentation; delivery adapters only delivery; admin config controls defaults. Changes to company/master/template must never mutate issued documents. No runtime framework/vendor dependence in domain logic.
+
+## Phase 6 As-Built — Template & PDF Rendering Boundary
+- Selected engine: **`pdfmake@0.3.16`** (see [RENDERER_BENCHMARK.md](RENDERER_BENCHMARK.md)), bundled local Apache-2.0 Roboto `.ttf` fonts (`server/src/assets/fonts/`), zero headless browser runtime, zero disk persistence.
+- `pdfmake.setUrlAccessPolicy(() => false)` and `pdfmake.setLocalAccessPolicy(...)` restrict access strictly to bundled fonts (zero SSRF/LFI).
+- Bounded render pool: max `3` concurrent renders, max `10` queued (`503 RENDER_OVERLOADED`), `5 MiB` / `50 pages` ceilings (`413`).
+- Two unified creation paths (`declarative` JSON import + static `code_renderer` TypeScript modules) feed one `templates` collection, one `RenderDocumentDTO`, and one rendering adapter. See [TEMPLATE_SYSTEM_DESIGN.md](TEMPLATE_SYSTEM_DESIGN.md).
+- Real invoice issuance remains independently gated (`realIssuanceEnabled: false`) pending Phase 7 UI + qualified GST statutory review.
