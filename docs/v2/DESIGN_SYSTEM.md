@@ -43,7 +43,7 @@ All UI surfaces, borders, text, and actions reference CSS custom properties pref
 ## 3. Typography & Icons
 - Primary sans font: **Poppins** (`400`, `500`, `600`, `700`) bundled locally via `@fontsource/poppins` (includes `latin`, `latin-ext`, and `devanagari` subsets).
 - System fallbacks: `ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`.
-- Icons: lightweight inline SVG components in `client/src/components/ui/Icons.tsx` (`w-4 h-4` inline/compact, `w-5 h-5` navigation; includes `UsersIcon`, `BoxIcon`, `SearchIcon` added in Phase 4).
+- Icons: lightweight inline SVG components in `client/src/components/ui/Icons.tsx` (`w-4 h-4` inline/compact, `w-5 h-5` navigation; includes `UsersIcon`, `BoxIcon`, `SearchIcon`, and `DocumentIcon` added in Phases 4 & 6).
 
 ## 4. Reusable UI Components (`client/src/components/ui/`)
 | Component | Purpose | Variants / Behavior |

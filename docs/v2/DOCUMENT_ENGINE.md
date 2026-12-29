@@ -1,7 +1,7 @@
 # BillMitra V2 — Shared Document Engine (Phase 5 As-Built)
 
-**Status:** Core backend domain engine implemented & integration-tested (real issuance gated until Phase 6 template assignment).  
-**See also:** [GST_CALCULATION_SPEC.md](GST_CALCULATION_SPEC.md), [DOCUMENT_NUMBERING_AND_RECOVERY.md](DOCUMENT_NUMBERING_AND_RECOVERY.md), [PHASE_5_IMPLEMENTATION_REPORT.md](PHASE_5_IMPLEMENTATION_REPORT.md).
+**Status:** Core backend domain engine implemented & integration-tested. Phase 6 connects `resolveAssignedTemplateVersion` while keeping **`realIssuanceEnabled: false`** until Phase 7 + GST statutory review + explicit activation approval.  
+**See also:** [GST_CALCULATION_SPEC.md](GST_CALCULATION_SPEC.md), [DOCUMENT_NUMBERING_AND_RECOVERY.md](DOCUMENT_NUMBERING_AND_RECOVERY.md), [TEMPLATE_SYSTEM_DESIGN.md](TEMPLATE_SYSTEM_DESIGN.md), [PHASE_5_IMPLEMENTATION_REPORT.md](PHASE_5_IMPLEMENTATION_REPORT.md), [PHASE_6_IMPLEMENTATION_REPORT.md](PHASE_6_IMPLEMENTATION_REPORT.md).
 
 ## 1. Architecture
 One unified document engine (`documents`, `document_sequences`) supports the schema foundation for `invoice`, `quotation`, and `challan` without duplicating financial logic:
@@ -21,10 +21,11 @@ One unified document engine (`documents`, `document_sequences`) supports the sch
 - **`issuance_pending`:** Locked against edits and deletion (`409 DOCUMENT_ISSUANCE_PENDING`); holds durable `issuanceState` intent and frozen snapshots.
 - **`issued`:** Immutable financial data, issuer snapshot, recipient snapshot, line snapshots, branding asset refs, and `templateVersionId`. Never recalculated or overwritten by later master/company/branding/template changes.
 
-## 4. Template Compatibility Contract (Phase 6 Seam)
-- `createApp({ issuanceDeps: { templateResolver, clock, onStage } })` is an internal server/test-only seam unreachable over HTTP headers, query params, env flags, or body fields.
-- Default production/dev `createApp()` passes **no** `templateResolver`, so `POST /api/v2/documents/:id/issue` fails closed (`503 ISSUANCE_NOT_AVAILABLE`).
-- Phase 6 will plug the real published-template resolver into this contract and add rendering/PDF/print/sharing.
+## 4. Independent Real-Issuance Gate & Template Contract (Phase 6 Connected)
+- `createApp({ issuanceDeps: { realIssuanceEnabled, templateResolver, clock, onStage } })` is an internal server/test-only seam unreachable over HTTP headers, query params, env flags, body fields, or tenant settings.
+- In Phase 6, `resolveAssignedTemplateVersion` is wired as `templateResolver` in `server/src/app.ts`, while **`realIssuanceEnabled: false`** remains hardcoded server-side. Real production invoice issuance continues returning `503 REAL_ISSUANCE_DISABLED` until explicit activation after Phase 7 invoice workflow and qualified GST statutory review.
+- Missing `templateResolver` independently returns `503 TEMPLATE_RESOLVER_NOT_CONFIGURED`.
+- Phase boundaries preserved: **Phase 6** = templates/registry/PDF adapter (complete), **Phase 7** = invoice UI, **Phase 8** = quotation/challan workflows, **Phase 9** = document history, **Phase 10** = print/download/sharing.
 
-## 5. Action Semantics (Future Phases 6–10 — Not Implemented in Phase 5)
-No PDF generator, print flow, WhatsApp sharing, email adapter, invoice editor UI, or document history UI is implemented in Phase 5.
+## 5. Action Semantics (Future Phases 7–10 — Not Implemented Yet)
+Phase 6 implements server-side on-demand synthetic PDF previews (`pdfmake@0.3.16`, zero disk storage) via `RenderDocumentDTO`. Production document PDF download, print flow, WhatsApp sharing, email adapter, invoice editor UI, and document history UI remain deferred to Phases 7–10.

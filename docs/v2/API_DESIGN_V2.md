@@ -1,7 +1,7 @@
 # API contracts (Phase 1–2 implemented; Phase 4+ proposed)
 
 **As-built status (28 December 2026):**
-- **Implemented & tested:** `/api/v2/auth/{login,me,logout,password}` (`signup` returns `403 SIGNUP_DISABLED`), `/api/v2/admin/businesses` (list/create/get/`profile`/`owner`/`status`/`visibility`/`reset-password`/`assets`/`sequences` + `PUT /sequences/:type`), `/api/v2/admin/activity`, `/api/v2/business/{context,profile}`, `/api/v2/assets/:id`, `/api/v2/customers`, `/api/v2/items`, `/api/v2/documents` (`POST /calculate`, `POST /`, `GET /:id`, `PATCH /:id`, `DELETE /:id`, `POST /:id/issue` — real HTTP issuance returns `503 ISSUANCE_NOT_AVAILABLE` until Phase 6; `quotation`/`challan` return `403 DOCUMENT_TYPE_NOT_ENABLED`), plus `GET /` and `GET /health`.
+- **Implemented & tested:** `/api/v2/auth/{login,me,logout,password}` (`signup` returns `403 SIGNUP_DISABLED`), `/api/v2/admin/businesses` (list/create/get/`profile`/`owner`/`status`/`visibility`/`reset-password`/`assets`/`sequences` + `PUT /sequences/:type`), `/api/v2/admin/activity`, `/api/v2/business/{context,profile}`, `/api/v2/assets/:id`, `/api/v2/customers`, `/api/v2/items`, `/api/v2/documents` (`POST /calculate`, `POST /`, `GET /:id`, `PATCH /:id`, `DELETE /:id`, `POST /:id/issue` — real HTTP issuance returns `503 REAL_ISSUANCE_DISABLED` until Phase 6 template assignment & explicit issuance authorization; `quotation`/`challan` return `403 DOCUMENT_TYPE_NOT_ENABLED`), plus `GET /` and `GET /health`.
 - **Disabled legacy routes:** `POST /auth/signup` (`403 SIGNUP_DISABLED`); `/invoice/*` (`403 LEGACY_MODULE_DISABLED` after full auth/role/business checks).
 - **Still proposed (NOT implemented):** `/api/v2/admin/dashboard`, `/api/v2/admin/templates*`, `/api/v2/dashboard`, `GET /documents` history list, `GET /documents/:id/{render,pdf}`, `POST /documents/:id/{cancel,duplicate,convert,email}`.
 - **Implemented CSRF/CORS/Session contract:** HttpOnly cookie (`__Host-billmitra_session` in prod, `billmitra_session` in dev, `SameSite=Lax`, 8h TTL, `HS256`), exact allowed `Origin` + `X-BillMitra-CSRF: 1` header on all state-changing requests, JSON `Content-Type` validation, `Idempotency-Key` allowed in CORS.
@@ -62,7 +62,7 @@ All paths below under /api/v2 unless explicitly marked otherwise.
 | GET /documents/:id | owner | scoped draft/pending/issued record, `Cache-Control: no-store` (**implemented Phase 5**) |
 | PATCH /documents/:id | owner | draft-only partial update + mandatory `expectedRevision`; recalculates authoritative totals (**implemented Phase 5**) |
 | DELETE /documents/:id | owner | unreserved draft only + `expectedRevision`; atomic conditional delete; `204` (**implemented Phase 5**) |
-| POST /documents/:id/issue | owner | requires `Idempotency-Key` + `expectedRevision` for initial accept; returns `503 ISSUANCE_NOT_AVAILABLE` until Phase 6 template registry (**implemented & gated Phase 5**) |
+| POST /documents/:id/issue | owner | requires `Idempotency-Key` + `expectedRevision` for initial accept; returns `503 REAL_ISSUANCE_DISABLED` until Phase 6 template registry & explicit issuance authorization (**implemented & independently gated Phase 5**) |
 | POST /documents/:id/cancel | owner | issued document, approved reason/lifecycle; preserve record |
 | POST /documents/:id/duplicate | owner | optional approved refinement; new draft, new id/number later |
 | POST /documents/:id/convert | owner | optional approved quote/challan conversion; new invoice draft, linked reference |
@@ -90,3 +90,31 @@ Server resolves business from session; validates references; applies reviewed de
 
 ## Idempotency and concurrency
 Use a stable client-generated request key for one logical create/issue/email action. Retried identical request returns same result or recorded state; different payload with same key -> 409. Draft updates use revision and compare-and-set; on conflict user can reload/reconcile. Never retry mutations blindly. If email delivery outcome is uncertain, label uncertain and avoid automatic resend. For history, detail and PDF use private/no-store policy where applicable, abort stale read requests. Rate limit login, reset, email and rendering separately.
+
+---
+
+## Phase 6 As-Built — Super Admin Template & Assignment Endpoints
+
+All endpoints require `super_admin` + valid HttpOnly session cookie + Origin/CSRF header on mutations. Business Owners receive `403`.
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/api/v2/admin/template-renderers` | List registered renderers & allowed synthetic fixture keys |
+| `GET` | `/api/v2/admin/template-renderers/:key/versions/:version/schema` | Schema metadata & default config |
+| `GET` | `/api/v2/admin/templates` | Paginated list (`page`, `limit`, `q`, `documentType`, `status`) |
+| `POST` | `/api/v2/admin/templates/validate` | Validate declarative JSON config & return SHA-256 `configHash` |
+| `POST` | `/api/v2/admin/templates/preview` | Rate-limited synthetic PDF preview (unsaved config; rejects `businessId`/`customerId`/`documentId`) |
+| `POST` | `/api/v2/admin/templates` | Create template draft (`declarative` or `code_renderer`) |
+| `GET` | `/api/v2/admin/templates/:id` | Get template version detail |
+| `PATCH` | `/api/v2/admin/templates/:id` | Update draft w/ `expectedRevision` CAS (`409 TEMPLATE_IMMUTABLE` if published/retired) |
+| `POST` | `/api/v2/admin/templates/:id/preview` | Rate-limited synthetic PDF preview of saved version |
+| `POST` | `/api/v2/admin/templates/:id/publish` | Synthetic render preflight + lock `invoice` version `published` (`quotation`/`challan` return `403 PREVIEW_ONLY_DOCUMENT_TYPE` until Phase 8) |
+| `POST` | `/api/v2/admin/templates/:id/duplicate` | Clone version into next unique `draft` `versionNumber` |
+| `POST` | `/api/v2/admin/templates/:id/retire` | Retire published version (blocks new assignments; preserves existing & historical) |
+| `PUT` | `/api/v2/admin/businesses/:id/templates/:type` | Assign/clear exact published `invoice` version w/ `expectedRevision` CAS (`quotation`/`challan` assignment returns `403 PREVIEW_ONLY_DOCUMENT_TYPE` until Phase 8; clearing always permitted) |
+
+- `GET /api/v2/admin/activity` supports optional `scope=platform|business`, returns `scope`, nullable `affectedBusinessId`, and resolved `affectedBusinessName` for business events.
+
+- Preview responses return `Content-Type: application/pdf`, `Cache-Control: private, no-store`, `X-BillMitra-Synthetic-Preview: 1`.
+- `GET /api/v2/business/context` now includes `capabilities.realIssuanceEnabled: false`.
+- Connecting `resolveAssignedTemplateVersion` in `server/src/app.ts` does **not** open issuance: `POST /api/v2/documents/:id/issue` still returns `503 REAL_ISSUANCE_DISABLED`.

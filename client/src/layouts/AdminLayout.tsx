@@ -2,7 +2,7 @@ import React, { useState, useRef, useCallback } from 'react';
 import { Outlet, useNavigate } from 'react-router-dom';
 import { STORAGE_KEYS } from '../constants';
 import { useAuthContext } from '../app/providers/AuthProvider';
-import { BuildingIcon, ClockIcon, KeyIcon, PlusIcon } from '../components/ui/Icons';
+import { BuildingIcon, ClockIcon, DocumentIcon, KeyIcon, PlusIcon } from '../components/ui/Icons';
 import { AppSidebar, type NavItem } from './components/AppSidebar';
 import { AppHeader } from './components/AppHeader';
 import { MobileDrawer } from './components/MobileDrawer';
@@ -48,12 +48,14 @@ export const AdminLayout: React.FC = () => {
 
   const sidebarItems: NavItem[] = [
     { to: '/admin/businesses', label: 'Businesses', icon: <BuildingIcon className="w-5 h-5 shrink-0" /> },
+    { to: '/admin/templates', label: 'Templates', icon: <DocumentIcon className="w-5 h-5 shrink-0" /> },
     { to: '/admin/activity', label: 'Activity History', icon: <ClockIcon className="w-5 h-5 shrink-0" /> },
     { to: '/account/change-password', label: 'Change Password', icon: <KeyIcon className="w-5 h-5 shrink-0" /> },
   ];
 
   const bottomItems: NavItem[] = [
     { to: '/admin/businesses', label: 'Businesses', icon: <BuildingIcon className="w-5 h-5" />, end: true },
+    { to: '/admin/templates', label: 'Templates', icon: <DocumentIcon className="w-5 h-5" /> },
     { to: '/admin/businesses/new', label: 'New', icon: <PlusIcon className="w-5 h-5" /> },
     { to: '/admin/activity', label: 'Activity', icon: <ClockIcon className="w-5 h-5" /> },
   ];

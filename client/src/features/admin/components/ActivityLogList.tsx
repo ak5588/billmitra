@@ -18,6 +18,11 @@ const ACTION_LABELS: Record<ActivityAction, string> = {
   visibility_updated: 'Profile Visibility Updated',
   branding_asset_updated: 'Branding Asset Updated',
   document_sequence_configured: 'Numbering Configured',
+  template_created: 'Template Created',
+  template_published: 'Template Published',
+  template_retired: 'Template Retired',
+  template_assigned: 'Template Assigned',
+  template_assignment_cleared: 'Template Assignment Cleared',
 };
 
 export const ActivityLogList: React.FC<ActivityLogListProps> = ({ businessId }) => {
@@ -103,11 +108,41 @@ export const ActivityLogList: React.FC<ActivityLogListProps> = ({ businessId }) 
                   className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-sm"
                 >
                   <div className="space-y-1 min-w-0">
-                    <p className="font-medium text-[var(--bm-text)]">
-                      {ACTION_LABELS[log.action] || log.action}
-                    </p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="font-medium text-[var(--bm-text)]">
+                        {ACTION_LABELS[log.action] || log.action}
+                      </p>
+                      <span
+                        className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium ${
+                          log.scope === 'platform' || !log.affectedBusinessId
+                            ? 'bg-[var(--bm-primary-soft)] text-[var(--bm-primary-soft-text)]'
+                            : 'bg-[var(--bm-surface-muted)] text-[var(--bm-text-secondary)]'
+                        }`}
+                      >
+                        {log.scope === 'platform' || !log.affectedBusinessId ? 'Platform' : 'Business'}
+                      </span>
+                    </div>
                     <p className="text-xs text-[var(--bm-text-muted)] break-all">
-                      Business ID: <span className="font-mono">{log.affectedBusinessId}</span>
+                      {log.scope === 'platform' || !log.affectedBusinessId ? (
+                        <>
+                          Target:{' '}
+                          <span className="font-mono">
+                            {log.metadata.templateKey
+                              ? `${String(log.metadata.templateKey)} v${String(log.metadata.versionNumber ?? '')}`
+                              : log.targetId || 'Platform'}
+                          </span>
+                        </>
+                      ) : (
+                        <>
+                          Business:{' '}
+                          <span className="font-medium text-[var(--bm-text-secondary)]">
+                            {log.affectedBusinessName || log.affectedBusinessId}
+                          </span>
+                          {log.affectedBusinessName && (
+                            <span className="ml-1 font-mono">({log.affectedBusinessId})</span>
+                          )}
+                        </>
+                      )}
                       {Object.keys(log.metadata).length > 0 && (
                         <span className="ml-2 font-mono">{JSON.stringify(log.metadata)}</span>
                       )}

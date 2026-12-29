@@ -14,6 +14,8 @@ import { createV2AssetsRouter } from './routes/v2/assets';
 import { createV2CustomersRouter } from './routes/v2/customers';
 import { createV2ItemsRouter } from './routes/v2/items';
 import { createV2DocumentsRouter } from './routes/v2/documents';
+import { createV2TemplatesAdminRouter } from './routes/v2/templates';
+import { resolveAssignedTemplateVersion } from './services/templateAssignmentService';
 import { createLegacyInvoiceRouter } from './routes/invoice';
 import type { IssuanceDependencies } from './types/document';
 
@@ -78,11 +80,21 @@ export function createApp(options: CreateAppOptions = {}) {
   // Versioned V2 APIs
   app.use('/api/v2/auth', createV2AuthRouter(config));
   app.use('/api/v2/admin', createV2AdminRouter(config));
+  app.use('/api/v2/admin', createV2TemplatesAdminRouter(config));
   app.use('/api/v2/business', createV2BusinessRouter(config));
   app.use('/api/v2/assets', createV2AssetsRouter(config));
   app.use('/api/v2/customers', createV2CustomersRouter(config));
   app.use('/api/v2/items', createV2ItemsRouter(config));
-  app.use('/api/v2/documents', createV2DocumentsRouter(config, options.issuanceDeps));
+  // Real published-template resolver is connected, while realIssuanceEnabled ALWAYS
+  // defaults to false until explicit production activation after Phase 7 + GST review.
+  app.use(
+    '/api/v2/documents',
+    createV2DocumentsRouter(config, {
+      realIssuanceEnabled: false,
+      templateResolver: resolveAssignedTemplateVersion,
+      ...options.issuanceDeps,
+    })
+  );
 
   // Hardened legacy routes (no signup, no query tokens, no Bearer bypass, legacy invoices disabled)
   app.use('/auth', createLegacyAuthRouter(config));

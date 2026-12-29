@@ -98,6 +98,7 @@ describe('BillMitra V2 Phase 5 — Document APIs, Feature Gate, Snapshots, Isola
     appWithTestIssuer = createApp({
       config,
       issuanceDeps: {
+        realIssuanceEnabled: true,
         clock: fixedClock,
         templateResolver: async ({ documentType }) => ({
           templateVersionId: `test-tpl-${documentType}-v1`,
@@ -300,7 +301,7 @@ describe('BillMitra V2 Phase 5 — Document APIs, Feature Gate, Snapshots, Isola
     assert.equal(draftRes.body.document.documentNumber, null);
     assert.equal(await Customer.countDocuments({ businessId: businessAId }), 0);
 
-    // 6. Default app ALWAYS blocks issuance (503 ISSUANCE_NOT_AVAILABLE)
+    // 6. Default app ALWAYS blocks issuance (503 REAL_ISSUANCE_DISABLED)
     const blockedIssue = await request(appDefault)
       .post(`/api/v2/documents/${draftRes.body.document.id}/issue`)
       .set('Origin', TEST_ORIGIN)
@@ -309,7 +310,40 @@ describe('BillMitra V2 Phase 5 — Document APIs, Feature Gate, Snapshots, Isola
       .set('Idempotency-Key', 'issue-blocked-001')
       .send({ expectedRevision: 0 });
     assert.equal(blockedIssue.status, 503);
-    assert.equal(blockedIssue.body.code, 'ISSUANCE_NOT_AVAILABLE');
+    assert.equal(blockedIssue.body.code, 'REAL_ISSUANCE_DISABLED');
+
+    // 7. Even WITH a valid templateResolver, realIssuanceEnabled: false MUST still block issuance
+    const appTemplateOnly = createApp({
+      config,
+      issuanceDeps: {
+        realIssuanceEnabled: false,
+        clock: fixedClock,
+        templateResolver: async () => ({ templateVersionId: 'real-tpl-v1' }),
+      },
+    });
+    const templateOnlyBlocked = await request(appTemplateOnly)
+      .post(`/api/v2/documents/${draftRes.body.document.id}/issue`)
+      .set('Origin', TEST_ORIGIN)
+      .set(CSRF)
+      .set('Cookie', ownerACookie)
+      .set('Idempotency-Key', 'issue-blocked-002')
+      .send({ expectedRevision: 0 });
+    assert.equal(templateOnlyBlocked.status, 503);
+    assert.equal(templateOnlyBlocked.body.code, 'REAL_ISSUANCE_DISABLED');
+
+    // 8. Empty permittedGstRates fails closed for real GST issuance even when resolver + flag enabled
+    await Business.findByIdAndUpdate(businessAId, {
+      $set: { 'company.tax.permittedGstRates': [] },
+    });
+    const noRatesBlocked = await request(appWithTestIssuer)
+      .post(`/api/v2/documents/${draftRes.body.document.id}/issue`)
+      .set('Origin', TEST_ORIGIN)
+      .set(CSRF)
+      .set('Cookie', ownerACookie)
+      .set('Idempotency-Key', 'issue-blocked-no-rates')
+      .send({ expectedRevision: 0 });
+    assert.equal(noRatesBlocked.status, 409);
+    assert.equal(noRatesBlocked.body.code, 'PERMITTED_RATES_REQUIRED');
   });
 
   it('enforces draft idempotency, partial PATCH, snapshots immutability, tenant isolation, Super Admin denial, and issued lock', async () => {
@@ -485,6 +519,29 @@ describe('BillMitra V2 Phase 5 — Document APIs, Feature Gate, Snapshots, Isola
       (await request(appWithTestIssuer).get(`/api/v2/admin/businesses/${businessBId}/sequences`).set('Cookie', ownerBCookie)).status,
       403
     );
+    // Super Admin sequence config response contains ONLY allowlisted configuration metadata
+    const seqAdminRes = await request(appWithTestIssuer)
+      .get(`/api/v2/admin/businesses/${businessAId}/sequences`)
+      .set('Cookie', adminCookie);
+    assert.equal(seqAdminRes.status, 200);
+    assert.equal(seqAdminRes.body.sequences.length, 1);
+    const seqKeys = Object.keys(seqAdminRes.body.sequences[0]).sort();
+    assert.deepEqual(seqKeys, [
+      'businessId',
+      'configLocked',
+      'createdAt',
+      'documentType',
+      'financialYear',
+      'hasPendingReservation',
+      'id',
+      'lastAllocated',
+      'nextPreview',
+      'prefix',
+      'sequenceVersion',
+      'series',
+      'startingNumber',
+      'updatedAt',
+    ]);
     assert.equal(
       (
         await request(appWithTestIssuer)

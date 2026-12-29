@@ -87,6 +87,11 @@ function serializeAdminBusiness(business: any, owner: any) {
       },
     },
     branding: serializeBranding(business.branding),
+    assignedTemplates: {
+      invoice: business.assignedTemplates?.invoice?.toString() || null,
+      quotation: business.assignedTemplates?.quotation?.toString() || null,
+      challan: business.assignedTemplates?.challan?.toString() || null,
+    },
     visibility: {
       showCompanyProfile: Boolean(business.visibility?.showCompanyProfile),
     },
@@ -949,7 +954,9 @@ export async function resetBusinessOwnerPassword(
 export async function getOwnerBusinessContext(businessId: string, userId: string) {
   const [business, user] = await Promise.all([
     Business.findById(businessId)
-      .select('ownerUserId status company.name company.tax.defaultTaxMode visibility.showCompanyProfile')
+      .select(
+        'ownerUserId status company.name company.tax.defaultTaxMode visibility.showCompanyProfile assignedTemplates'
+      )
       .lean(),
     User.findById(userId).select('name email role status mustChangePassword').lean(),
   ]);
@@ -968,6 +975,14 @@ export async function getOwnerBusinessContext(businessId: string, userId: string
     status: business.status,
     showCompanyProfile: Boolean(business.visibility?.showCompanyProfile),
     defaultTaxMode: business.company?.tax?.defaultTaxMode || 'non_gst',
+    capabilities: {
+      invoiceTemplateAssigned: Boolean(business.assignedTemplates?.invoice),
+      quotationTemplateAssigned: Boolean(business.assignedTemplates?.quotation),
+      challanTemplateAssigned: Boolean(business.assignedTemplates?.challan),
+      realIssuanceEnabled: false,
+      quotationWorkflowEnabled: false,
+      challanWorkflowEnabled: false,
+    },
     account: {
       name: user.name || '',
       email: user.email,

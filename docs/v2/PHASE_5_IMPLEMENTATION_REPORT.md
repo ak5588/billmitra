@@ -24,12 +24,18 @@
 - Added `documents` and `document_sequences` collections with unique partial indexes (`unique_business_type_doc_number`, `unique_business_create_idempotency`, `unique_business_issue_idempotency`, `doc_tenant_pending_recovery`, `unique_business_type_fy_series`, `unique_business_fy_prefix`).
 - Additive optional fields on `Item` (`taxClassification`, `defaultGstRate`, `priceIncludesGst`) and `Business.company.tax` (`registrationCategory`, `registrationStateCode`, `permittedTaxModes`, `permittedGstRates`). Existing businesses are **never** auto-inferred as `regular_gst`.
 - Added `/api/v2/documents` (`POST /calculate`, `POST /`, `GET /:id`, `PATCH /:id`, `DELETE /:id`, `POST /:id/issue`) and Super Admin `/api/v2/admin/businesses/:id/sequences` (`GET`, `PUT /:type`).
-- **Real-issuance feature gate:** Default `createApp()` has no `templateResolver`, so `POST /api/v2/documents/:id/issue` returns `503 ISSUANCE_NOT_AVAILABLE` until Phase 6.
+- **Real-issuance feature gate:** Default `createApp()` has `realIssuanceEnabled: false` and no `templateResolver`; `POST /api/v2/documents/:id/issue` fails closed (`503 REAL_ISSUANCE_DISABLED`) even if a `templateResolver` is supplied without explicit authorization. See [PHASE_5_FINAL_VERIFICATION.md](PHASE_5_FINAL_VERIFICATION.md).
 
 ## 5. Verification Results
 - `npm run typecheck`: **PASS**
 - `npm run build`: **PASS** (`index.css` `64.47 kB` / `18.67 kB` gz; main JS `280.65 kB` / `87.59 kB` gz; `ItemForm` `11.83 kB`, `BusinessDetail` `25.56 kB`)
-- `npm --prefix server test`: **Pending final confirmation (`task-922`)** — initial run passed `29/30` (single test expectation `'1000'` vs preserved exact `'1000.00'` corrected).
+- `npm --prefix server test` (all 8 suites — Phase 1: `8/8`, Calc: `3/3`, Numbering: `3/3`, Phase 2 Reliability: `5/5`, Phase 2: `2/2`, Phase 4: `5/5`, Phase 5 Recovery: `2/2`, Phase 5 API: `2/2`): **PASS (`30/30` tests, `8/8` suites, `11.43s`)**
+- **Data preservation check (`billmitra`, read-only):** `customers: 2`, `items: 1`, `documents: 0`, `document_sequences: 0`, `users: 3` (`1` active `super_admin`, `1` active `business_owner`, `1` suspended `business_owner`), `businesses: 2`, `assets: 3`, `activity_logs: 13`, `invoices: 0`. Zero test documents or sequences written to `billmitra`.
+- **Issues caught & fixed during verification:**
+  1. Added missing `document_sequence_configured` label in `ActivityLogList.tsx`.
+  2. Added `document_sequence_configured` to `ActivityLog.ts` Mongoose `enum` and returned `auditResult.recorded` boolean from `documentSequenceService.ts` (instead of `{ recorded: true }`).
+  3. Updated `phase5.test.ts` snapshot assertion from `'1000'` to preserved exact `'1000.00'`.
+  4. Updated `phase5-recovery.test.ts` `before_intent` branch (retry after midnight before intent is persisted legitimately uses the new India FY `27-28`).
 - **Calculation performance check:** 200-line mixed inclusive/exclusive GST document calculates in `< 500ms` (verified in `documentCalculation.test.ts`).
 
 ## 6. Known Limitations & Rollback

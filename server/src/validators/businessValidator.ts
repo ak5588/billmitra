@@ -30,6 +30,11 @@ const VALID_ACTIVITY_ACTIONS = new Set<ActivityAction>([
   'visibility_updated',
   'branding_asset_updated',
   'document_sequence_configured',
+  'template_created',
+  'template_published',
+  'template_retired',
+  'template_assigned',
+  'template_assignment_cleared',
 ]);
 
 const OPTIONAL_EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;

@@ -13,7 +13,16 @@ import {
   updateDocumentDraft,
 } from '../services/documentService';
 import { issueDocument } from '../services/documentIssuanceService';
+import { configureDocumentSequence } from '../services/documentSequenceService';
 import type { IssuanceFailurePoint } from '../types/document';
+
+function createDeferred<T = void>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  const promise = new Promise<T>((res) => {
+    resolve = res;
+  });
+  return { promise, resolve };
+}
 
 function buildSafeTestMongoUri(): string {
   return `mongodb://127.0.0.1:27017/billmitra_phase5_rec_test_${process.pid}_${Date.now()}`;
@@ -142,6 +151,7 @@ describe('BillMitra V2 Phase 5 — Standalone-Safe Failure Recovery & Concurrenc
             idempotencyKey: key,
             expectedRevision: 0,
             deps: {
+              realIssuanceEnabled: true,
               clock: acceptedClock,
               templateResolver,
               onStage: (point) => {
@@ -188,6 +198,7 @@ describe('BillMitra V2 Phase 5 — Standalone-Safe Failure Recovery & Concurrenc
         idempotencyKey: key,
         expectedRevision: 0,
         deps: {
+          realIssuanceEnabled: true,
           clock: nextFyClock,
           templateResolver,
         },
@@ -243,7 +254,7 @@ describe('BillMitra V2 Phase 5 — Standalone-Safe Failure Recovery & Concurrenc
           documentId: sharedDraft.id,
           idempotencyKey: `same-draft-key-${i}`,
           expectedRevision: 0,
-          deps: { clock: fixedClock, templateResolver },
+          deps: { realIssuanceEnabled: true, clock: fixedClock, templateResolver },
         })
       )
     );
@@ -264,7 +275,7 @@ describe('BillMitra V2 Phase 5 — Standalone-Safe Failure Recovery & Concurrenc
             documentId: docId,
             idempotencyKey: key,
             expectedRevision: 0,
-            deps: { clock: fixedClock, templateResolver },
+            deps: { realIssuanceEnabled: true, clock: fixedClock, templateResolver },
           });
         } catch (err: any) {
           if (err?.code === 'SEQUENCE_BUSY_PENDING_RECOVERY') {
@@ -292,5 +303,127 @@ describe('BillMitra V2 Phase 5 — Standalone-Safe Failure Recovery & Concurrenc
     assert.equal(seq?.configLocked, true);
     assert.equal(seq?.pendingReservation, null);
     assert.equal(seq?.lastAllocated, 7);
+  });
+
+  it('deterministically blocks stale workers at every barrier point (zero extra reservation or wasted number)', async () => {
+    const fixedClock = { now: () => new Date('2026-10-15T06:00:00Z') };
+    const pausePoints: IssuanceFailurePoint[] = [
+      'before_reserve',
+      'after_seq_read',
+      'after_fresh_doc_read',
+      'before_reserve_cas',
+      'before_finalize',
+      'before_cleanup',
+    ];
+
+    let expectedSeqAllocated = 0;
+
+    for (let i = 0; i < pausePoints.length; i++) {
+      const pauseAt = pausePoints[i];
+      const draft = await makeInvoiceDraft(`Barrier Buyer ${pauseAt}`);
+      const key = `barrier-key-${pauseAt}-${i}`;
+
+      // Pre-save durable intent so both Worker A and Worker B enter recovery with the same intent.
+      await assert.rejects(
+        () =>
+          issueDocument({
+            businessId,
+            documentId: draft.id,
+            idempotencyKey: key,
+            expectedRevision: 0,
+            deps: {
+              realIssuanceEnabled: true,
+              clock: fixedClock,
+              templateResolver,
+              onStage: (pt) => {
+                if (pt === 'after_intent') throw new Error('STOP_AFTER_INTENT');
+              },
+            },
+          }),
+        /STOP_AFTER_INTENT/
+      );
+
+      const reachedBarrier = createDeferred();
+      const releaseWorkerA = createDeferred();
+      let pausedOnce = false;
+
+      // Worker A pauses deterministically at `pauseAt`.
+      const workerAPromise = issueDocument({
+        businessId,
+        documentId: draft.id,
+        idempotencyKey: key,
+        expectedRevision: 0,
+        deps: {
+          realIssuanceEnabled: true,
+          clock: fixedClock,
+          templateResolver,
+          onStage: async (pt) => {
+            if (pt === pauseAt && !pausedOnce) {
+              pausedOnce = true;
+              reachedBarrier.resolve();
+              await releaseWorkerA.promise;
+            }
+          },
+        },
+      });
+
+      await reachedBarrier.promise;
+
+      // Worker B runs to FULL completion (reserve -> finalize -> cleanup) while Worker A is paused!
+      const workerBResult = await issueDocument({
+        businessId,
+        documentId: draft.id,
+        idempotencyKey: key,
+        expectedRevision: 0,
+        deps: { realIssuanceEnabled: true, clock: fixedClock, templateResolver },
+      });
+      assert.equal(workerBResult.status, 'issued');
+      expectedSeqAllocated += 1;
+
+      // Release stale Worker A — must return the SAME issued document without reserving another number!
+      releaseWorkerA.resolve();
+      const workerAResult = await workerAPromise;
+      assert.equal(workerAResult.status, 'issued');
+      assert.equal(workerAResult.document.documentNumber, workerBResult.document.documentNumber);
+
+      // lastAllocated MUST have incremented EXACTLY ONCE for this logical issuance!
+      const seqAfter = await DocumentSequence.findOne({
+        businessId,
+        documentType: 'invoice',
+        financialYear: '26-27',
+      }).lean();
+      assert.equal(
+        seqAfter?.lastAllocated,
+        expectedSeqAllocated,
+        `Barrier ${pauseAt}: stale worker consumed an extra sequence number!`
+      );
+      assert.equal(seqAfter?.pendingReservation, null);
+    }
+
+    // Next independent document receives the EXACT expected sequential number (no gap!)
+    const nextDraft = await makeInvoiceDraft('Next Independent Buyer');
+    const nextIssued = await issueDocument({
+      businessId,
+      documentId: nextDraft.id,
+      idempotencyKey: 'barrier-next-independent-key',
+      expectedRevision: 0,
+      deps: { realIssuanceEnabled: true, clock: fixedClock, templateResolver },
+    });
+    assert.equal(
+      nextIssued.document.documentNumber,
+      `INV/26-27/${String(expectedSeqAllocated + 1).padStart(5, '0')}`
+    );
+
+    // Concurrent admin sequence config cannot overwrite a locked sequence
+    await assert.rejects(
+      () =>
+        configureDocumentSequence(adminId, businessId, {
+          documentType: 'invoice',
+          prefix: 'BAD',
+          startingNumber: 1,
+          financialYear: '26-27',
+        }),
+      (err: any) => err?.code === 'SEQUENCE_CONFIG_LOCKED'
+    );
   });
 });

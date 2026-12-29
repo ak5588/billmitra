@@ -50,6 +50,12 @@ export interface IBusinessDocumentDefaults {
   challanNotes: string;
 }
 
+export interface IBusinessAssignedTemplates {
+  invoice: Types.ObjectId | null;
+  quotation: Types.ObjectId | null;
+  challan: Types.ObjectId | null;
+}
+
 export interface IBusiness {
   ownerUserId: Types.ObjectId;
   status: BusinessStatus;
@@ -72,6 +78,7 @@ export interface IBusiness {
     banking: IBusinessBanking;
   };
   branding: IBusinessBranding;
+  assignedTemplates?: IBusinessAssignedTemplates;
   visibility: {
     showCompanyProfile: boolean;
   };
@@ -138,6 +145,15 @@ const brandingSchema = new Schema<IBusinessBranding>(
   { _id: false }
 );
 
+const assignedTemplatesSchema = new Schema<IBusinessAssignedTemplates>(
+  {
+    invoice: { type: Schema.Types.ObjectId, ref: 'Template', default: null },
+    quotation: { type: Schema.Types.ObjectId, ref: 'Template', default: null },
+    challan: { type: Schema.Types.ObjectId, ref: 'Template', default: null },
+  },
+  { _id: false }
+);
+
 const documentDefaultsSchema = new Schema<IBusinessDocumentDefaults>(
   {
     invoiceTerms: { type: String, trim: true, default: '' },
@@ -196,6 +212,7 @@ const businessSchema = new Schema<IBusiness>(
       banking: { type: bankingSchema, default: () => ({}) },
     },
     branding: { type: brandingSchema, default: () => ({}) },
+    assignedTemplates: { type: assignedTemplatesSchema, default: () => ({}) },
     visibility: {
       showCompanyProfile: { type: Boolean, default: true, required: true },
     },

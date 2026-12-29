@@ -4,6 +4,8 @@ export type RegistrationCategory = 'unregistered' | 'regular_gst' | 'composition
 export type AssetKind = 'logo' | 'signature' | 'stamp' | 'payment_qr';
 export type AllowedAssetMime = 'image/png' | 'image/jpeg' | 'image/webp';
 
+export type ActivityScope = 'business' | 'platform';
+
 export type ActivityAction =
   | 'business_created'
   | 'company_profile_updated'
@@ -13,7 +15,18 @@ export type ActivityAction =
   | 'owner_password_reset'
   | 'visibility_updated'
   | 'branding_asset_updated'
-  | 'document_sequence_configured';
+  | 'document_sequence_configured'
+  | 'template_created'
+  | 'template_published'
+  | 'template_retired'
+  | 'template_assigned'
+  | 'template_assignment_cleared';
+
+export const PLATFORM_ACTIVITY_ACTIONS: ReadonlySet<ActivityAction> = new Set<ActivityAction>([
+  'template_created',
+  'template_published',
+  'template_retired',
+]);
 
 export interface CompanyProfileInput {
   name: string;

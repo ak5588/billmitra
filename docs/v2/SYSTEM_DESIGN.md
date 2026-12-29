@@ -84,3 +84,10 @@ Bound page size and document lines/asset size; projections for list cards; query
 
 ## Architectural responsibilities
 Client presentation and live estimate; server authoritative validation and calculation; MongoDB source of truth; renderer only presentation; delivery adapters only delivery; admin config controls defaults. Changes to company/master/template must never mutate issued documents. No runtime framework/vendor dependence in domain logic.
+
+## Phase 6 As-Built — Template & PDF Rendering Boundary
+- Selected engine: **`pdfmake@0.3.16`** (see [RENDERER_BENCHMARK.md](RENDERER_BENCHMARK.md)), bundled local Apache-2.0 Roboto `.ttf` fonts (`server/src/assets/fonts/`), zero headless browser runtime, zero disk persistence.
+- `pdfmake.setUrlAccessPolicy(() => false)` and `pdfmake.setLocalAccessPolicy(...)` restrict access strictly to bundled fonts (zero SSRF/LFI).
+- Bounded render pool: max `3` concurrent renders, max `10` queued (`503 RENDER_OVERLOADED`), `5 MiB` / `50 pages` ceilings (`413`).
+- Two unified creation paths (`declarative` JSON import + static `code_renderer` TypeScript modules) feed one `templates` collection, one `RenderDocumentDTO`, and one rendering adapter. See [TEMPLATE_SYSTEM_DESIGN.md](TEMPLATE_SYSTEM_DESIGN.md).
+- Real invoice issuance remains independently gated (`realIssuanceEnabled: false`) pending Phase 7 UI + qualified GST statutory review.

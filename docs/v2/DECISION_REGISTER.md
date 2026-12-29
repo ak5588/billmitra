@@ -25,11 +25,11 @@
 | P02 | Add separate V2 documents collection; preserve legacy invoices read-only until controlled migration; never recalculate legacy totals. | **V2 `documents` collection implemented (Phase 5)**; legacy migration deferred |
 | P03 | New V2 /api/v2 routes; keep safe legacy routes during transition, retire public signup and URL tokens. No API drift without compatibility plan. | **Approved & implemented (Phase 1)** |
 | P04 | Authenticated session via secure HttpOnly cookie with server-checked role, account and authVersion (JWT), CSRF protection; no URL tokens. | **Approved & implemented (Phase 1)** |
-| P05 | Versioned admin-maintained templates (known renderer keys/config; not arbitrary executable code), immutable branding asset versions and snapshot on issuance. | Phase 5/6 |
+| P05 | Versioned admin-maintained templates (known renderer keys/config; not arbitrary executable code), immutable branding asset versions and snapshot on issuance. | **Approved & implemented (Phase 6)** — declarative JSON + code renderers, immutable versions, retirement keeps existing assignments |
 | P06 | Draft may edit; issuance is explicit/idempotent; finalized document immutable, correction/cancel workflow not destructive. Draft has no issued number. | **Draft/issued lifecycle implemented (Phase 5)**; correction/cancel deferred |
 | P07 | Server atomic per-business/per-type sequence, financial-year format optionally configurable; date/number rules approved before implementation. | **FY numbering & standalone-safe reservation implemented (Phase 5)** |
 | P08 | Decimal arithmetic with exact minor-unit totals, single tested calculation contract, item-level tax class/rate and inclusive/exclusive tax; validate GST compliance independently. | **Engine `INR_LINE_V1` implemented (Phase 5)**; qualified GST review required before production |
-| P09 | PDF engine benchmark; preferably structured output with readable text, consistent preview/print/download, no permanent files; keep current renderer until replacement tests pass. | Phase 5/6 |
+| P09 | PDF engine benchmark; preferably structured output with readable text, consistent preview/print/download, no permanent files; keep current renderer until replacement tests pass. | **Approved & implemented (Phase 6)** — `pdfmake@0.3.16` selected over `PDFKit@0.21.0`; zero persistent PDF storage; production doc download deferred to Phase 10 |
 | P10 | Optional bounded HTTP email adapter; free-tier only when approved; native/manual fallback. Browser print dialog; no QZ Tray initially. | Phase 10 |
 | P11 | Add URL router, responsive shell, local bundled styling/fonts, reusable form/search/dialog primitives; keep native state unless real complexity justifies library. | **Approved & implemented (Phase 3)** |
 | P12 | Searchable paginated history, duplicate and optional quote/challan-to-invoice conversion that copies data and does not claim payment. | Phase 8/9 |
@@ -47,7 +47,7 @@
 | O03 | Which finalized edit/cancel/correction and number-gap policy is acceptable? | Preserve historical totals and legally appropriate corrections; no overwrite by number. |
 | O04 | Is company profile visibility page-only or field-specific? | **Confirmed (28 Dec 2026):** Page-only visibility (`visibility.showCompanyProfile`). Hidden profile blocks owner API/UI/assets; future authorized documents still print approved issuer fields. |
 | O05 | Email provider, verified sender identity, recipient confirmation, audit retention and quotas? | Approve after local development; fail safe if not configured. |
-| O06 | Template exact designs, supported columns/units/branding and multilingual requirements? | Start with one approved A4 design per type, optionally reuse V1 design; version any changes. |
+| O06 | Template exact designs, supported columns/units/branding and multilingual requirements? | **Partially confirmed (Phase 6):** One A4 portrait standard family per type (`invoice` conditional GST/non-GST, `quotation` & `challan` preview foundations) + `industrial-invoice` code renderer; English labels + Unicode Roboto input. Full Hindi/Gujarati labels deferred. |
 | O07 | Is admin authorized to access any tenant's document content or export? | **Confirmed (28 Dec 2026):** No. Super Admin manages company config and accounts only; cannot access client invoices/quotations/challans/customers/items. |
 | O08 | Eligible commercial hosting tier and actual usage limits at pilot date? | Verify official terms; free plan is not a guaranteed SLA. |
 | O09 | Exact backup retention/recovery policy, pilot uptime target and asset size limits? | Approve after measuring; before live onboarding. |
@@ -116,4 +116,16 @@
   - Indian financial-year (`Asia/Kolkata`, April–March) numbering with admin-controlled prefix (`1..4` uppercase alphanumeric) and starting number (`1..99999`), locked after first reservation, `<= 16` chars (Rule 46(b)).
   - Current India business date captured at acceptance (no owner backdating/future dating).
   - Saved or one-time customer & saved or manual lines; editable drafts + immutable issued records; draft deletion only prior to accepted issuance intent; standalone-safe durable reservation & recovery.
-- **Still deferred/unapproved:** Template registry/renderer (`P05`, `P09`, `O06`), statutory corrections/cancellations, legacy migration, special tax regimes, production GST compliance sign-off.
+- **Still deferred/unapproved:** Statutory corrections/cancellations, legacy migration, special tax regimes, production GST compliance sign-off, production PDF download/print/sharing (Phase 10).
+
+## Recorded approvals (29 December 2026 — Phase 6 authorization)
+- **Approved by:** Project owner (explicit Phase 6 prompt; owner confirmed *"All Phase 5 final reliability verification and manual browser tests passed successfully. Proceed with Phase 6 template management and rendering architecture planning. Keep real GST invoicing blocked until the required statutory review is completed."*).
+- **Decisions confirmed (`P05`, `P09`, `O06` partial):**
+  - Two unified template creation methods sharing one `templates` collection, registry, DTO, security rules, and PDF engine: (1) validated declarative JSON imported/edited in Super Admin portal (no deploy required); (2) developer-created TypeScript renderers registered statically in codebase (`industrial-invoice@v1`).
+  - No drag-and-drop designer, no arbitrary JS/TS execution, no permanent PDF storage.
+  - One A4 portrait standard template family per document type (`invoice` conditional GST/non-GST, `quotation` and `challan` preview foundations).
+  - Benchmarked `pdfmake@0.3.16` vs `PDFKit@0.21.0`; selected **`pdfmake@0.3.16`** (lower RSS delta `32.16 MB` vs `88.38 MB`, native declarative layout, built-in `setUrlAccessPolicy`/`setLocalAccessPolicy`, bundled Apache-2.0 Roboto `.ttf` with `₹`). Only `pdfmake` is installed in `server/package.json`.
+  - Super Admin assigns exact published template version per business and document type; Business Owners cannot override. Published versions are immutable; retirement blocks new assignments while keeping existing assignments and historical rendering intact.
+  - Synthetic dummy-data previews only for Super Admin (`businessId`/`customerId`/`documentId` rejected).
+  - English document labels with tested Unicode input (`Roboto`); full Hindi/Gujarati label localization deferred.
+  - **Independent real-issuance gate remains closed:** `realIssuanceEnabled: false` even with `resolveAssignedTemplateVersion` connected. GST statutory review remains pending.

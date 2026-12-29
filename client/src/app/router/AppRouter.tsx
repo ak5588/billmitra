@@ -41,6 +41,31 @@ const ActivityLogList = lazy(() =>
     default: m.ActivityLogList,
   }))
 );
+const TemplateListPage = lazy(() =>
+  import('../../features/templates/pages/TemplateListPage').then((m) => ({
+    default: m.TemplateListPage,
+  }))
+);
+const TemplateCreatePage = lazy(() =>
+  import('../../features/templates/pages/TemplateCreatePage').then((m) => ({
+    default: m.TemplateCreatePage,
+  }))
+);
+const TemplateImportPage = lazy(() =>
+  import('../../features/templates/pages/TemplateImportPage').then((m) => ({
+    default: m.TemplateImportPage,
+  }))
+);
+const TemplateDetailPage = lazy(() =>
+  import('../../features/templates/pages/TemplateDetailPage').then((m) => ({
+    default: m.TemplateDetailPage,
+  }))
+);
+const TemplateEditPage = lazy(() =>
+  import('../../features/templates/pages/TemplateEditPage').then((m) => ({
+    default: m.TemplateEditPage,
+  }))
+);
 const BusinessWorkspacePage = lazy(() =>
   import('../../features/company/components/BusinessWorkspacePage').then((m) => ({
     default: m.BusinessWorkspacePage,
@@ -260,6 +285,11 @@ export const AppRouter: React.FC = () => (
             <Route path="businesses" element={<AdminBusinessesRoute />} />
             <Route path="businesses/new" element={<AdminCreateBusinessRoute />} />
             <Route path="businesses/:id" element={<AdminBusinessDetailRoute />} />
+            <Route path="templates" element={<TemplateListPage />} />
+            <Route path="templates/new" element={<TemplateCreatePage />} />
+            <Route path="templates/import" element={<TemplateImportPage />} />
+            <Route path="templates/:id" element={<TemplateDetailPage />} />
+            <Route path="templates/:id/edit" element={<TemplateEditPage />} />
             <Route path="activity" element={<ActivityLogList />} />
           </Route>
         </Route>

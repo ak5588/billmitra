@@ -1,11 +1,17 @@
 import mongoose from 'mongoose';
 import { ActivityLog } from '../models/ActivityLog';
-import type { ActivityAction } from '../types/business';
+import { Business } from '../models/Business';
+import {
+  PLATFORM_ACTIVITY_ACTIONS,
+  type ActivityAction,
+  type ActivityScope,
+} from '../types/business';
 import { parseOptionalActivityAction, parsePagination } from '../validators/businessValidator';
 
 interface RecordActivityInput {
   actorUserId: string;
-  affectedBusinessId: string;
+  scope?: ActivityScope;
+  affectedBusinessId?: string | null;
   action: ActivityAction;
   targetId?: string;
   outcome?: 'success' | 'partial';
@@ -20,9 +26,20 @@ interface RecordActivityInput {
  */
 export async function recordActivity(input: RecordActivityInput): Promise<{ recorded: boolean }> {
   try {
+    const inferredScope: ActivityScope =
+      input.scope || (PLATFORM_ACTIVITY_ACTIONS.has(input.action) ? 'platform' : 'business');
+
+    if (inferredScope === 'business' && !input.affectedBusinessId) {
+      throw new Error(`Business-scoped activity "${input.action}" requires affectedBusinessId.`);
+    }
+
     await ActivityLog.create({
       actorUserId: new mongoose.Types.ObjectId(input.actorUserId),
-      affectedBusinessId: new mongoose.Types.ObjectId(input.affectedBusinessId),
+      scope: inferredScope,
+      affectedBusinessId:
+        inferredScope === 'platform'
+          ? null
+          : new mongoose.Types.ObjectId(input.affectedBusinessId!),
       action: input.action,
       targetId: input.targetId,
       outcome: input.outcome || 'success',
@@ -52,6 +69,18 @@ export async function listActivityLogs(query: any) {
     }
   }
 
+  if (query?.scope === 'platform') {
+    filter.$or = [
+      { scope: 'platform' },
+      { action: { $in: Array.from(PLATFORM_ACTIVITY_ACTIONS) } },
+    ];
+  } else if (query?.scope === 'business') {
+    filter.$and = [
+      { scope: { $ne: 'platform' } },
+      { action: { $nin: Array.from(PLATFORM_ACTIVITY_ACTIONS) } },
+    ];
+  }
+
   const action = parseOptionalActivityAction(query?.action);
   if (action) {
     filter.action = action;
@@ -67,17 +96,45 @@ export async function listActivityLogs(query: any) {
     ActivityLog.countDocuments(filter),
   ]);
 
+  // Resolve real business names only for business-scoped rows with valid Business ObjectIds.
+  const businessIds = Array.from(
+    new Set(
+      rows
+        .filter((row) => row.scope !== 'platform' && !PLATFORM_ACTIVITY_ACTIONS.has(row.action) && row.affectedBusinessId)
+        .map((row) => row.affectedBusinessId!.toString())
+    )
+  );
+  const businessNameMap = new Map<string, string>();
+  if (businessIds.length > 0) {
+    const businesses = await Business.find({
+      _id: { $in: businessIds.map((id) => new mongoose.Types.ObjectId(id)) },
+    })
+      .select('company.name')
+      .lean();
+    for (const biz of businesses) {
+      businessNameMap.set(biz._id.toString(), biz.company?.name || '');
+    }
+  }
+
   return {
-    items: rows.map((row) => ({
-      id: row._id.toString(),
-      actorUserId: row.actorUserId.toString(),
-      affectedBusinessId: row.affectedBusinessId.toString(),
-      action: row.action,
-      targetId: row.targetId || null,
-      outcome: row.outcome,
-      metadata: row.metadata || {},
-      createdAt: row.createdAt,
-    })),
+    items: rows.map((row) => {
+      const isPlatform =
+        row.scope === 'platform' || PLATFORM_ACTIVITY_ACTIONS.has(row.action);
+      const bizId =
+        !isPlatform && row.affectedBusinessId ? row.affectedBusinessId.toString() : null;
+      return {
+        id: row._id.toString(),
+        actorUserId: row.actorUserId.toString(),
+        scope: (isPlatform ? 'platform' : 'business') as ActivityScope,
+        affectedBusinessId: bizId,
+        affectedBusinessName: bizId ? businessNameMap.get(bizId) || null : null,
+        action: row.action,
+        targetId: row.targetId || null,
+        outcome: row.outcome,
+        metadata: row.metadata || {},
+        createdAt: row.createdAt,
+      };
+    }),
     page,
     limit,
     total,

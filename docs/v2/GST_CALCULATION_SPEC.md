@@ -22,7 +22,7 @@
 
 ## 3. Exact Numeric Representation (`server/src/domain/documents/calculation/`)
 - Library: **`decimal.js`** (`CalcDecimal = Decimal.clone({ precision: 40, rounding: ROUND_HALF_UP })` — isolated clone, zero global mutation).
-- Authoritative final monetary storage: **integer paise** (`MAX_MONEY_PAISE = 9,999,999,999,999` ≈ ₹99,999 crore, safely within JS `Number.MAX_SAFE_INTEGER`).
+- Authoritative final monetary storage: **integer paise** (`MAX_MONEY_PAISE = 9,999,999,999,999` = `₹99,999,999,999.99` ≈ **₹10,000 crore**, specifically `9,999.999999999 crore`, safely within JS `Number.MAX_SAFE_INTEGER`).
 - Input decimal strings:
   - `quantity`: `0..4` decimals (max integer `999,999,999`), zero disallowed at issuance.
   - `unitRate`: `0..4` decimals (max integer `999,999,999`, matching Phase 4 `Decimal128`).
@@ -63,6 +63,7 @@
 | Fixed discount | Qty `1`, Rate `1000.00`, `₹100.00` off, `18%` excl. | Discount `100.00`, Taxable `900.00`, GST `162.00`, Total `1062.00` |
 | Fractional half-up | Qty `2.5000`, Rate `125.7500`, non-GST | Exact `314.375` → Total `314.38` (`31438`) |
 | Odd-paise UT split | Qty `1`, Rate `0.05`, `18%`, Chandigarh (`04`) | Tax `0.009` → `1` paisa: CGST `1` paisa, UTGST `0`, Total `0.06` |
+| Comparative odd-paise (`₹1.00 @ 5%` intra-state) | `INR_LINE_V1`: round `totalTax` (`5p`) then split → CGST `3p`, SGST `2p` (sum `5p`) | Independent component rounding (`2.5p` half-up each) → CGST `3p` + SGST `3p` = `6p` (`1p` higher than `totalTax`) |
 
 ## 6. Statutory Review Checklist Before Production GST Use
 1. Confirm applicable invoice particulars under CGST Rule 46 for each pilot business.

@@ -146,13 +146,23 @@ export type IssuanceFailurePoint =
   | 'before_intent'
   | 'after_intent'
   | 'before_reserve'
+  | 'after_seq_read'
+  | 'after_fresh_doc_read'
+  | 'before_reserve_cas'
   | 'after_reserve'
   | 'before_finalize'
   | 'after_finalize'
+  | 'before_cleanup'
   | 'after_cleanup'
   | 'before_response';
 
 export interface IssuanceDependencies {
+  /**
+   * Independent server-only capability gate authorizing real issuance.
+   * Must remain false/undefined throughout Phase 5 even if a templateResolver exists.
+   * Never populated from HTTP headers, query params, request bodies, or tenant settings.
+   */
+  realIssuanceEnabled?: boolean;
   /**
    * Internal server-only template resolver seam.
    * Unreachable via HTTP headers/query/body. Undefined in production until Phase 6.
@@ -162,6 +172,6 @@ export interface IssuanceDependencies {
     documentType: DocumentType;
   }) => Promise<TemplateAssignmentResolution | null>;
   clock?: IssuanceClock;
-  /** Internal test-only failure injector; never exposed over HTTP. */
+  /** Internal test-only synchronization / failure injector; never exposed over HTTP. */
   onStage?: (point: IssuanceFailurePoint, ctx: { documentId: string; intentId?: string }) => Promise<void> | void;
 }

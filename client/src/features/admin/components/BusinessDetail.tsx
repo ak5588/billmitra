@@ -4,6 +4,7 @@ import { ConfirmDialog } from '../../../components/ui/ConfirmDialog';
 import { adminService, getAssetUrl } from '../services/adminService';
 import { ActivityLogList } from './ActivityLogList';
 import { DocumentSequenceConfig } from './DocumentSequenceConfig';
+import { BusinessTemplateAssignment } from './BusinessTemplateAssignment';
 import {
   generateTemporaryPassword,
   type AssetKind,
@@ -877,6 +878,19 @@ export const BusinessDetail: React.FC<BusinessDetailProps> = ({ businessId, onBa
           </div>
         </form>
       </section>
+
+      {/* Document Template Assignments */}
+      <BusinessTemplateAssignment
+        businessId={business.id}
+        businessRevision={business.revision}
+        assignedTemplates={
+          business.assignedTemplates || { invoice: null, quotation: null, challan: null }
+        }
+        onUpdated={() => {
+          void loadBusiness();
+          setActivityRefreshKey((k) => k + 1);
+        }}
+      />
 
       {/* Initial Financial-Year Numbering Configuration */}
       <DocumentSequenceConfig

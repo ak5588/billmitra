@@ -17,6 +17,7 @@ import {
   configureAdminBusinessSequenceHandler,
   listAdminBusinessSequencesHandler,
 } from '../../controllers/documentController';
+import { assignBusinessTemplateHandler } from '../../controllers/templateController';
 
 export function createV2AdminRouter(config: AppConfig = env) {
   const router = Router();
@@ -35,6 +36,7 @@ export function createV2AdminRouter(config: AppConfig = env) {
   router.post('/businesses/:id/assets', postAdminUploadAsset);
   router.get('/businesses/:id/sequences', listAdminBusinessSequencesHandler);
   router.put('/businesses/:id/sequences/:type', configureAdminBusinessSequenceHandler);
+  router.put('/businesses/:id/templates/:type', assignBusinessTemplateHandler);
   router.get('/activity', getAdminActivity);
 
   return router;

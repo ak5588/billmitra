@@ -51,29 +51,25 @@ No membership collection, stock ledger, payments, subscription or permanent PDF 
 - Indexes: `item_tenant_active_type_name` (`{ businessId: 1, active: 1, type: 1, normalizedName: 1, _id: 1 }`), `item_tenant_active_name` (`{ businessId: 1, active: 1, normalizedName: 1, _id: 1 }`), partial unique `unique_business_item_code` (`{ businessId: 1, normalizedCode: 1 }`, `partialFilterExpression: { normalizedCode: { $type: 'string', $gt: '' } }`).
 - GST tax rates, tax treatments, stock quantities, and document snapshots are NOT implemented in Phase 4 (deferred to Phase 5+).
 
-### documents
-- _id, schemaVersion, businessId, createdByUserId; type invoice|quotation|challan; status draft|issued|cancelled (P06/P17); revision for optimistic update, timestamps.
-- documentNumber optional until issue; sequencePeriod, numberSeries identity; issueDate, createdAt, issuedAt, cancelledAt, cancelReason as applicable; derivedFromDocumentId optional same-tenant lineage.
-- party: optional customerId and independent issuer/recipient/shipping snapshots; captured public company data and immutable branding asset IDs.
-- taxMode gst|non_gst; supply context and approved tax classification; currency INR; calculationVersion.
-- lines: stable lineId, optional catalogItemId, type, name, description, unit, quantity decimal, unitRate decimal, HSN/SAC, discount input, tax class/rate, inclusive flag, calculated base/discount/tax components and total minor units (integer with safe bounds or equivalent exact type).
-- totals: gross, discount, taxable base, CGST/SGST/IGST amounts, approved other taxes if applicable, roundOff, grandTotal; distinguish exempt/non-taxable values. No client authority for totals.
-- typeDetails: discriminated typed subdocument for quote validity/terms and challan delivery/reference/purpose/quantity requirements; do not reuse invoice-specific compulsory tax columns.
-- templateVersionId and immutable render settings snapshot; effective only on finalization; terms/notes; historical renderVersion.
-- idempotency key on issuance/create (unique tenant+operation/key or separate request collection if reviewed), request fingerprint and result reference; same key/different payload returns conflict.
-- optional legacySource: { collection: invoices, id }; unique sparse/partial mapping; preserve original invoiceNumber and tax calculation exactly.
-- **No PDF bytes, fileLink requirement or filesystem location.** A historical legacy field may still exist until explicitly retired; no new persistence.
+### documents (implemented Phase 5; `strict: 'throw'`)
+- `_id`, `businessId` (ObjectId, immutable), `createdByUserId` (ObjectId, immutable), `schemaVersion` (`1`), `calculationVersion` (`'INR_LINE_V1'`), `type` (`'invoice' | 'quotation' | 'challan'`; only `'invoice'` enabled), `status` (`'draft' | 'issuance_pending' | 'issued'`), `revision` (min `0`).
+- Numbering & dates: `documentNumber` (max 16 chars, omitted on drafts), `documentDate` (`YYYY-MM-DD`, India TZ at acceptance), `financialYear` (`YY-YY`), `issuedAt`.
+- Snapshots: `customerId` (optional ref), `customerSnapshot`, `issuerSnapshot` (frozen at issuance), `brandingAssetIds` (frozen at issuance), `templateVersionId` (frozen at issuance).
+- Financial data: `taxContext` (`taxMode`, `supplierStateCode`, `placeOfSupplyCode`, `supplyKind`), `lines[]` (max 200, stable `lineId`, exact string inputs + integer paise outputs), `totals` (integer paise: `grossAmountPaise`, `discountAmountPaise`, `taxableAmountPaise`, `nonTaxableAmountPaise`, `cgstPaise`, `sgstPaise`, `utgstPaise`, `igstPaise`, `totalTaxPaise`, `roundingAdjustmentPaise: 0`, `grandTotalPaise`, `hasMixedPriceBasis`).
+- Lifecycle & idempotency: `typeDetails`, `terms`, `notes`, `issuanceState` (`intentId`, `acceptedRevision`, `acceptedDate`, `financialYear`, `sequenceKey`, `reservedNumber`, `idempotencyKey`, `requestFingerprint`, `acceptedAt`, `stage`), `createIdempotencyKey`, `createRequestFingerprint`, `issueIdempotencyKey`, `issueRequestFingerprint`, `createdAt`, `updatedAt`.
+- **No PDF bytes, HTML, base64 PDFs, or `fileLink` fields.**
+- Indexes: `doc_tenant_type_status_created`, `doc_tenant_fy_type_issued`, partial unique `unique_business_type_doc_number`, partial unique `unique_business_create_idempotency`, partial unique `unique_business_issue_idempotency`, partial `doc_tenant_pending_recovery`.
 
-### templates (immutable versions)
-- _id = templateVersionId; templateKey, versionNumber, name, supportedDocumentTypes, rendererKey, validated config (layout/color/field flags), state draft|published|retired, createdBy, timestamps.
+### document_sequences (implemented Phase 5; `strict: 'throw'`)
+- `_id`, `businessId` (ObjectId, immutable), `documentType` (`'invoice' | 'quotation' | 'challan'`, immutable), `financialYear` (`YY-YY`, immutable), `series` (`'default'`, immutable), `prefix` (`1..4` uppercase alphanumeric), `startingNumber` (`1..99999`), `lastAllocated` (`0..99999`), `sequenceVersion` (monotonic fencing counter), `configLocked` (boolean, permanently `true` after first reservation), `pendingReservation` (`{ documentId, intentId, number, sequenceNumber, financialYear, reservedAt } | null`), `createdAt`, `updatedAt`.
+- Indexes: unique `unique_business_type_fy_series` (`{ businessId: 1, documentType: 1, financialYear: 1, series: 1 }`), unique `unique_business_fy_prefix` (`{ businessId: 1, financialYear: 1, prefix: 1 }`).
+
+### templates (proposed Phase 6 — NOT implemented)
+- `_id = templateVersionId`; templateKey, versionNumber, name, supportedDocumentTypes, rendererKey, validated config (layout/color/field flags), state draft|published|retired, createdBy, timestamps.
 - Unique templateKey + versionNumber. Published version cannot mutate; retirement only blocks new assignments. Old versions retained while any historical document references them. No arbitrary user-provided HTML/JS execution. Enforce required fields for each approved document type.
 
-### assets
-- _id, businessId, assetKind, normalized MIME, byte length, contentHash, compressed binary or reference to persistent adapter, createdAt. Accept safe decoded image formats and strict size/pixel limits, strip unsafe metadata, no external fetch. Immutable versions and deduplication per business/content. Do not delete referenced versions. No generated PDFs.
-
-### document_sequences
-- _id, businessId, type, period (FY or approved stable period), series, lastAllocated integer, updatedAt.
-- Unique businessId + type + period + series. Atomic findOneAndUpdate with increment; initialize safely under duplicate race. Issue transaction where supported; otherwise idempotent reserved number with no reuse and documented recovery/gap policy. Never use count/length or client scan. Verify DB support during implementation.
+### assets (implemented Phase 2)
+- `_id`, `businessId`, `kind` (`logo | signature | stamp | payment_qr`), `mimeType`, `byteLength`, `contentHash`, compressed binary (`sharp`), `createdAt`. Immutable versions with per-business deduplication. No generated PDFs.
 
 ### activity_logs
 - _id, actorUserId, affectedBusinessId optional, action enum, targetId, safe metadata (changed field names not secrets or private financial info), createdAt. Index by business/time and actor/time. No raw credentials, tokens or document bodies. Retention approved separately.
@@ -93,3 +89,24 @@ No membership collection, stock ledger, payments, subscription or permanent PDF 
 5. Test in isolated copy: record counts, sample exact values, legacy PDF/view parity where source allows, rerun/no duplicate, access tests, concurrent issue numbering. Quarantine invalid records rather than discard.
 6. Controlled cutover: maintenance/write freeze if required, final backup, repeat dry run, migration, reconcile, confirm browser/API behavior. Rollback restores previous app/compatible data or export/replay new writes with explicit plan; never blindly restore over new customer work.
 7. Keep V1 collections/read path and files until explicit retention and deletion review. Stop generating new PDFs in V2; old PDFs are not a dependency and may be evidence for historical review. No automatic removal of uploads/.
+
+---
+
+## Phase 6 As-Built — Templates Collection & Business Assignment
+
+### `templates` collection (`server/src/models/Template.ts`)
+- **Identity (immutable):** `templateKey` (`3..64` lowercase slug), `versionNumber` (positive integer), `documentType` (`invoice | quotation | challan`), `sourceKind` (`declarative | code_renderer`), `createdBy`.
+- **Renderer binding:** `rendererKey`, `rendererVersion`, `schemaVersion` (`1`), `config` (validated `DeclarativeTemplateConfig`), `configHash` (SHA-256 hex digest).
+- **Lifecycle:** `status` (`draft | published | retired`), `revision` (optimistic CAS counter, starts at `0`), `publishedBy`, `publishedAt`, `retiredBy`, `retiredAt`, `createdAt`, `updatedAt`.
+- **Indexes:**
+  - Unique compound `{ templateKey: 1, versionNumber: 1 }`
+  - `{ documentType: 1, status: 1, templateKey: 1, versionNumber: -1 }`
+- **Persistence rule:** Zero generated PDF bytes or file links are ever stored in `templates` or elsewhere.
+
+### `businesses` additive field (`server/src/models/Business.ts`)
+- `assignedTemplates`: `{ invoice: ObjectId | null, quotation: ObjectId | null, challan: ObjectId | null }` (exact published template version references; retired assignments continue resolving until replaced).
+
+### `activity_logs` additive schema & actions (`server/src/models/ActivityLog.ts`)
+- Added `scope: 'business' | 'platform'` (default `'business'` for backward compatibility with existing Phase 2–5 records) and index `{ scope: 1, createdAt: -1, _id: -1 }`.
+- `affectedBusinessId` is now `ObjectId | null` (`default: null`): schema validation **requires** a valid `Business` ID for `scope: 'business'` events and **requires `null`** for `scope: 'platform'` events (`template_created`, `template_published`, `template_retired`).
+- Added `template_created`, `template_published`, `template_retired` (platform-scoped) and `template_assigned`, `template_assignment_cleared` (business-scoped).

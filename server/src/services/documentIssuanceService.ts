@@ -31,14 +31,16 @@ export interface IssueDocumentResult {
 
 /**
  * Standalone-MongoDB-safe 5-stage recoverable document issuance state machine:
- *   Stage A: Validate prerequisites, template gate, tax config, calculate & freeze snapshots.
+ *   Stage A: Independent realIssuanceEnabled gate + templateResolver + tax config + calc.
  *   Stage B: Atomically transition draft -> issuance_pending with durable intent.
- *   Stage C: Atomically reserve next FY number with sequenceVersion fencing CAS.
+ *   Stage C: Read sequence & sequenceVersion FIRST -> read FRESH document state ->
+ *            confirm still pending for exact intentId -> atomic CAS reserve against exact sequenceVersion.
  *   Stage D: Atomically transition issuance_pending -> issued with reserved number.
- *   Stage E: Clear pending sequence reservation ONLY after confirming issued document matches.
+ *   Stage E: Clear pending sequence reservation ONLY on positive durable proof that
+ *            this exact document + intentId is issued, matching exact sequenceVersion.
  *
- * Production default has NO templateResolver -> fails closed with 503 ISSUANCE_NOT_AVAILABLE.
- * Test-only resolver/clock/failure injector is NEVER reachable from HTTP requests.
+ * Never decrements lastAllocated. Never releases a reservation on timeout.
+ * Default production/dev createApp() has realIssuanceEnabled: false and no templateResolver.
  */
 export async function issueDocument(params: {
   businessId: string;
@@ -49,12 +51,21 @@ export async function issueDocument(params: {
 }): Promise<IssueDocumentResult> {
   const { businessId, documentId, idempotencyKey, expectedRevision, deps } = params;
 
-  // Feature gate: real issuance requires Phase 6 template assignment & resolver.
+  // Independent capability gate: connecting a templateResolver in Phase 6 does NOT
+  // by itself authorize production invoice issuance.
+  if (deps?.realIssuanceEnabled !== true) {
+    throw new HttpError(
+      503,
+      'Real invoice issuance is disabled. Document engine, template assignment, invoice workflow, statutory review, and explicit issuance authorization are required.',
+      'REAL_ISSUANCE_DISABLED'
+    );
+  }
+
   if (!deps?.templateResolver) {
     throw new HttpError(
       503,
-      'Document issuance is disabled until Phase 6 template assignment and statutory review are completed.',
-      'ISSUANCE_NOT_AVAILABLE'
+      'No template resolver is configured. Template registry and assignment are required before issuance.',
+      'TEMPLATE_RESOLVER_NOT_CONFIGURED'
     );
   }
 
@@ -99,13 +110,12 @@ export async function issueDocument(params: {
     );
   }
 
-  // If already issued: allow idempotent replay ONLY for the matching key + fingerprint.
+  // Already issued: allow idempotent replay ONLY for the matching key + fingerprint.
   if (doc.status === 'issued') {
     if (
       doc.issueIdempotencyKey === idempotencyKey &&
       doc.issueRequestFingerprint === requestFingerprint
     ) {
-      // Ensure Stage E cleanup completed if a previous crash happened after finalize.
       if (doc.issuanceState?.reservedNumber) {
         await clearSequenceReservationIfFinalized(
           businessId,
@@ -349,15 +359,65 @@ export async function issueDocument(params: {
   }
 
   // Recovery ALWAYS uses the frozen accepted financialYear & intentId — never current clock/masters!
-  const intent = doc.issuanceState;
-  const intentId = intent.intentId;
-  const fyCode = intent.financialYear;
+  const intentId = doc.issuanceState.intentId;
+  const fyCode = doc.issuanceState.financialYear;
 
   await deps.onStage?.('before_reserve', { documentId, intentId });
 
-  // Stage C — Reserve number in DocumentSequence with sequenceVersion fencing CAS.
+  // Stage C — Strict fencing order:
+  //   1) Read current sequence & sequenceVersion FIRST.
+  //   2) Read FRESH durable document state AFTER obtaining sequenceVersion.
+  //   3) Confirm document is still issuance_pending for exact intentId.
+  //   4) Reserve atomically ONLY against the exact observed sequenceVersion & null pendingReservation.
+  //   5) On CAS failure, reload durable state; never pair an older doc read with a refreshed seq version.
   const seq = await ensureSequenceDocumentExists(businessId, doc.type, fyCode);
-  let reservedNumber: string | null = intent.reservedNumber;
+  const observedSeqVersion = seq.sequenceVersion;
+
+  await deps.onStage?.('after_seq_read', { documentId, intentId });
+
+  const freshDoc = await DocumentModel.findOne({ _id: dId, businessId: bId }).lean();
+  if (!freshDoc) throw new HttpError(404, 'Document not found.', 'NOT_FOUND');
+
+  await deps.onStage?.('after_fresh_doc_read', { documentId, intentId });
+
+  if (freshDoc.status === 'issued') {
+    if (freshDoc.issueIdempotencyKey === idempotencyKey) {
+      if (freshDoc.issuanceState?.reservedNumber) {
+        await clearSequenceReservationIfFinalized(
+          businessId,
+          freshDoc.type,
+          fyCode,
+          documentId,
+          freshDoc.issuanceState.intentId,
+          freshDoc.issuanceState.reservedNumber
+        );
+      }
+      return {
+        document: toDocumentDTO(freshDoc as IDocument & { _id: Types.ObjectId }),
+        replayed: true,
+        status: 'issued',
+      };
+    }
+    throw new HttpError(
+      409,
+      'This document has already been issued with a different request.',
+      'DOCUMENT_ALREADY_ISSUED'
+    );
+  }
+
+  if (
+    freshDoc.status !== 'issuance_pending' ||
+    !freshDoc.issuanceState ||
+    freshDoc.issuanceState.intentId !== intentId
+  ) {
+    throw new HttpError(
+      409,
+      'Document issuance state changed concurrently. Reload and retry.',
+      'ISSUANCE_STATE_CHANGED'
+    );
+  }
+
+  let reservedNumber: string | null = freshDoc.issuanceState.reservedNumber;
 
   if (!reservedNumber) {
     if (seq.pendingReservation) {
@@ -375,20 +435,6 @@ export async function issueDocument(params: {
         );
       }
     } else {
-      // Stale-worker guard: re-check document status RIGHT before sequence CAS.
-      const recheckDoc = await DocumentModel.findOne({ _id: dId, businessId: bId })
-        .select('status documentNumber issueIdempotencyKey')
-        .lean();
-      if (!recheckDoc) throw new HttpError(404, 'Document not found.', 'NOT_FOUND');
-      if (recheckDoc.status === 'issued') {
-        const fullIssued = await DocumentModel.findOne({ _id: dId, businessId: bId }).lean();
-        return {
-          document: toDocumentDTO(fullIssued as IDocument & { _id: Types.ObjectId }),
-          replayed: true,
-          status: 'issued',
-        };
-      }
-
       const nextSeq = seq.lastAllocated + 1;
       if (nextSeq > MAX_SEQUENCE_NUMBER) {
         throw new HttpError(
@@ -401,10 +447,12 @@ export async function issueDocument(params: {
       const candidateNumber = formatDocumentNumber(seq.prefix, seq.financialYear, nextSeq);
       const reservedAt = clockNow();
 
+      await deps.onStage?.('before_reserve_cas', { documentId, intentId });
+
       const updatedSeq = await DocumentSequence.findOneAndUpdate(
         {
           _id: seq._id,
-          sequenceVersion: seq.sequenceVersion,
+          sequenceVersion: observedSeqVersion,
           pendingReservation: null,
           lastAllocated: seq.lastAllocated,
         },
@@ -429,21 +477,28 @@ export async function issueDocument(params: {
       ).lean();
 
       if (!updatedSeq) {
-        // CAS lost — either another worker reserved for THIS intent, finalized it, or grabbed sequence.
-        const latestDoc = await DocumentModel.findOne({ _id: dId, businessId: bId }).lean();
-        if (latestDoc?.status === 'issued') {
-          return {
-            document: toDocumentDTO(latestDoc as IDocument & { _id: Types.ObjectId }),
-            replayed: true,
-            status: 'issued',
-          };
+        // CAS failed — reload durable document & sequence state before any further action.
+        const reloadedDoc = await DocumentModel.findOne({ _id: dId, businessId: bId }).lean();
+        if (reloadedDoc?.status === 'issued') {
+          if (reloadedDoc.issueIdempotencyKey === idempotencyKey) {
+            return {
+              document: toDocumentDTO(reloadedDoc as IDocument & { _id: Types.ObjectId }),
+              replayed: true,
+              status: 'issued',
+            };
+          }
+          throw new HttpError(
+            409,
+            'This document has already been issued with a different request.',
+            'DOCUMENT_ALREADY_ISSUED'
+          );
         }
-        const latestSeq = await DocumentSequence.findById(seq._id).lean();
+        const reloadedSeq = await DocumentSequence.findById(seq._id).lean();
         if (
-          latestSeq?.pendingReservation?.documentId === documentId &&
-          latestSeq?.pendingReservation?.intentId === intentId
+          reloadedSeq?.pendingReservation?.documentId === documentId &&
+          reloadedSeq?.pendingReservation?.intentId === intentId
         ) {
-          reservedNumber = latestSeq.pendingReservation.number;
+          reservedNumber = reloadedSeq.pendingReservation.number;
         } else {
           throw new HttpError(
             409,
@@ -506,11 +561,10 @@ export async function issueDocument(params: {
     const latest = await DocumentModel.findOne({ _id: dId, businessId: bId }).lean();
     if (latest?.status === 'issued') {
       finalDoc = latest as IDocument & { _id: Types.ObjectId };
-      // Edge-case reconciliation: if a stale worker erroneously reserved a DIFFERENT number
-      // after another worker already finalized this document, release only that unused slot
-      // without decrementing lastAllocated (preserves safe gap, zero duplicate issuance).
+      // Only clear a mismatched reservation when POSITIVE durable evidence proves THIS EXACT
+      // (documentId, intentId) was already finalized with a DIFFERENT documentNumber.
       if (latest.documentNumber !== reservedNumber) {
-        await clearSequenceReservationIfUnused(
+        await clearSequenceReservationIfSuperseded(
           businessId,
           doc.type,
           fyCode,
@@ -529,8 +583,9 @@ export async function issueDocument(params: {
   }
 
   await deps.onStage?.('after_finalize', { documentId, intentId });
+  await deps.onStage?.('before_cleanup', { documentId, intentId });
 
-  // Stage E — Clear sequence reservation ONLY after confirming document is issued with this number.
+  // Stage E — Clear sequence reservation ONLY after positive durable verification.
   await clearSequenceReservationIfFinalized(
     businessId,
     finalDoc.type,
@@ -550,6 +605,10 @@ export async function issueDocument(params: {
   };
 }
 
+/**
+ * Clears a pending reservation ONLY when positive durable evidence confirms that THIS exact
+ * (documentId, intentId) is issued with THIS exact issuedNumber, matching exact sequenceVersion.
+ */
 async function clearSequenceReservationIfFinalized(
   businessId: string,
   documentType: IDocument['type'],
@@ -562,6 +621,7 @@ async function clearSequenceReservationIfFinalized(
     _id: new Types.ObjectId(documentId),
     businessId: new Types.ObjectId(businessId),
     status: 'issued',
+    'issuanceState.intentId': intentId,
     documentNumber: issuedNumber,
   })
     .select('_id')
@@ -569,12 +629,24 @@ async function clearSequenceReservationIfFinalized(
 
   if (!verified) return;
 
+  const currentSeq = await DocumentSequence.findOne({
+    businessId: new Types.ObjectId(businessId),
+    documentType,
+    financialYear,
+    series: 'default',
+    'pendingReservation.documentId': documentId,
+    'pendingReservation.intentId': intentId,
+    'pendingReservation.number': issuedNumber,
+  })
+    .select('_id sequenceVersion')
+    .lean();
+
+  if (!currentSeq) return;
+
   await DocumentSequence.findOneAndUpdate(
     {
-      businessId: new Types.ObjectId(businessId),
-      documentType,
-      financialYear,
-      series: 'default',
+      _id: currentSeq._id,
+      sequenceVersion: currentSeq.sequenceVersion,
       'pendingReservation.documentId': documentId,
       'pendingReservation.intentId': intentId,
       'pendingReservation.number': issuedNumber,
@@ -586,7 +658,13 @@ async function clearSequenceReservationIfFinalized(
   );
 }
 
-async function clearSequenceReservationIfUnused(
+/**
+ * Clears a mismatched reservation ONLY when positive durable evidence proves THIS exact
+ * (documentId, intentId) is already issued under a DIFFERENT number.
+ * Never clears solely based on the absence of an issued document holding unusedNumber.
+ * Never decrements lastAllocated or reuses unusedNumber.
+ */
+async function clearSequenceReservationIfSuperseded(
   businessId: string,
   documentType: IDocument['type'],
   financialYear: string,
@@ -594,22 +672,39 @@ async function clearSequenceReservationIfUnused(
   intentId: string,
   unusedNumber: string
 ): Promise<void> {
-  const conflict = await DocumentModel.findOne({
+  const supersededEvidence = await DocumentModel.findOne({
+    _id: new Types.ObjectId(documentId),
     businessId: new Types.ObjectId(businessId),
-    type: documentType,
-    documentNumber: unusedNumber,
+    status: 'issued',
+    'issuanceState.intentId': intentId,
+    documentNumber: { $type: 'string', $ne: unusedNumber },
   })
-    .select('_id')
+    .select('_id documentNumber')
     .lean();
 
-  if (conflict) return;
+  if (!supersededEvidence) {
+    // Ambiguous state: preserve reservation and fail closed.
+    return;
+  }
+
+  const currentSeq = await DocumentSequence.findOne({
+    businessId: new Types.ObjectId(businessId),
+    documentType,
+    financialYear,
+    series: 'default',
+    'pendingReservation.documentId': documentId,
+    'pendingReservation.intentId': intentId,
+    'pendingReservation.number': unusedNumber,
+  })
+    .select('_id sequenceVersion')
+    .lean();
+
+  if (!currentSeq) return;
 
   await DocumentSequence.findOneAndUpdate(
     {
-      businessId: new Types.ObjectId(businessId),
-      documentType,
-      financialYear,
-      series: 'default',
+      _id: currentSeq._id,
+      sequenceVersion: currentSeq.sequenceVersion,
       'pendingReservation.documentId': documentId,
       'pendingReservation.intentId': intentId,
       'pendingReservation.number': unusedNumber,

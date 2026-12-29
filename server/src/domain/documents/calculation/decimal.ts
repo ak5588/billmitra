@@ -13,8 +13,8 @@ export const CalcDecimal = Decimal.clone({
 
 export type CalcDecimalValue = InstanceType<typeof CalcDecimal>;
 
-/** Maximum technical monetary value in integer paise (~₹99,999 crore, safely within MAX_SAFE_INTEGER). */
-export const MAX_MONEY_PAISE = 9_999_999_999_999; // 10^13 - 1 paise = ₹99,999,999,999.99
+/** Maximum technical monetary value in integer paise (₹99,999,999,999.99 ≈ ₹10,000 crore, safely within MAX_SAFE_INTEGER). */
+export const MAX_MONEY_PAISE = 9_999_999_999_999; // 10^13 - 1 paise = ₹99,999,999,999.99 (9,999.999999999 crore)
 export const MAX_UNIT_RATE_INTEGER = 999_999_999n; // Matches Phase 4 MAX_RATE_INTEGER_PART
 export const MAX_QUANTITY_INTEGER = 999_999_999n;
 export const MAX_DOCUMENT_LINES = 200;

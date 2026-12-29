@@ -11,7 +11,8 @@
     "test": "npm run build && node --test dist/tests/*.test.js",
     "bootstrap:admin": "ts-node ./src/scripts/bootstrapAdmin.ts",
     "list-users": "ts-node ./src/scripts/listUsers.ts",
-    "reset-password": "ts-node ./src/scripts/resetPassword.ts"
+    "reset-password": "ts-node ./src/scripts/resetPassword.ts",
+    "seed:templates": "ts-node ./src/scripts/seedTemplates.ts"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",
@@ -24,6 +25,7 @@
     "helmet": "^9.0.0",
     "jsonwebtoken": "^9.0.0",
     "mongoose": "^7.4.0",
+    "pdfmake": "^0.3.16",
     "puppeteer": "^24.31.0",
     "sharp": "^0.35.6"
   },

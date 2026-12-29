@@ -424,5 +424,51 @@ describe('BillMitra V2 Phase 5 — Pure Monetary Calculation Engine (INR_LINE_V1
     const elapsedMs = performance.now() - t0;
     assert.equal(maxDoc.lines.length, 200);
     assert.ok(elapsedMs < 500, `Expected 200-line calculation < 500ms, got ${elapsedMs.toFixed(2)}ms`);
+
+    // Equivalent rate representations: '18' in business config accepts '18.00' on line
+    const equivRate = calculateDocument({
+      taxMode: 'gst',
+      supplierStateCode: '27',
+      placeOfSupplyCode: '27',
+      permittedGstRates: ['18'],
+      lines: [
+        {
+          lineId: 'eq',
+          quantity: '1',
+          unitRate: '100.00',
+          taxClassification: 'taxable',
+          priceIncludesGst: false,
+          gstRate: '18.00',
+        },
+      ],
+    });
+    assert.equal(equivRate.totals.totalTaxPaise, 1800);
+
+    // Comparative odd-paise evidence for qualified GST review:
+    // ₹1.00 @ 5% intra-state:
+    //   INR_LINE_V1 rounds totalTax (5 paise) first, then allocates residual paisa to CGST -> CGST 3p, SGST 2p (sum 5p).
+    //   Independent component rounding (2.5p each half-up) would yield CGST 3p + SGST 3p = 6p (1p higher than totalTax).
+    const oddPaise = calculateDocument({
+      taxMode: 'gst',
+      supplierStateCode: '27',
+      placeOfSupplyCode: '27',
+      lines: [
+        {
+          lineId: 'odd',
+          quantity: '1',
+          unitRate: '1.00',
+          taxClassification: 'taxable',
+          priceIncludesGst: false,
+          gstRate: '5',
+        },
+      ],
+    });
+    assert.equal(oddPaise.totals.totalTaxPaise, 5);
+    assert.equal(oddPaise.totals.cgstPaise, 3);
+    assert.equal(oddPaise.totals.sgstPaise, 2);
+    assert.equal(oddPaise.totals.cgstPaise + oddPaise.totals.sgstPaise, oddPaise.totals.totalTaxPaise);
+    const independentHalfUpSum = Math.floor(2.5 + 0.5) + Math.floor(2.5 + 0.5);
+    assert.equal(independentHalfUpSum, 6);
+    assert.notEqual(oddPaise.totals.totalTaxPaise, independentHalfUpSum);
   });
 });
