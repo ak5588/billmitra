@@ -2,6 +2,7 @@ import React, { useState, useRef, useCallback, useEffect } from 'react';
 import { Outlet, useNavigate } from 'react-router-dom';
 import { STORAGE_KEYS } from '../constants';
 import { useAuthContext } from '../app/providers/AuthProvider';
+import { useUnsavedChangesContext } from '../app/providers/UnsavedChangesProvider';
 import {
   companyService,
   type BusinessContextDTO,
@@ -10,8 +11,12 @@ import { ApiError } from '../services/api';
 import {
   BoxIcon,
   BuildingIcon,
+  ClipboardListIcon,
+  ClockIcon,
+  DocumentIcon,
   HomeIcon,
   SettingsIcon,
+  TruckIcon,
   UsersIcon,
 } from '../components/ui/Icons';
 import { ErrorState, LoadingState } from '../components/ui/FeedbackStates';
@@ -35,6 +40,7 @@ function readSidebarCollapsed(): boolean {
 
 export const BusinessLayout: React.FC = () => {
   const { user, logout, clearSession } = useAuthContext();
+  const { markSecurityBypass, confirmLogout } = useUnsavedChangesContext();
   const navigate = useNavigate();
   const [collapsed, setCollapsed] = useState<boolean>(readSidebarCollapsed);
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -57,6 +63,7 @@ export const BusinessLayout: React.FC = () => {
           err.code === 'ACCOUNT_SUSPENDED' ||
           err.status === 401)
       ) {
+        markSecurityBypass();
         clearSession(err.message);
         navigate('/login', { replace: true });
         return;
@@ -65,7 +72,7 @@ export const BusinessLayout: React.FC = () => {
     } finally {
       setIsLoading(false);
     }
-  }, [clearSession, navigate]);
+  }, [clearSession, markSecurityBypass, navigate]);
 
   useEffect(() => {
     void loadContext();
@@ -85,16 +92,22 @@ export const BusinessLayout: React.FC = () => {
 
   const handleLogout = useCallback(async () => {
     setLogoutError(null);
-    try {
-      await logout();
-      navigate('/login', { replace: true });
-    } catch (err) {
-      setLogoutError(err instanceof Error ? err.message : 'Logout failed. Please try again.');
-    }
-  }, [logout, navigate]);
+    await confirmLogout(async () => {
+      try {
+        await logout();
+        navigate('/login', { replace: true });
+      } catch (err) {
+        setLogoutError(err instanceof Error ? err.message : 'Logout failed. Please try again.');
+      }
+    });
+  }, [confirmLogout, logout, navigate]);
 
   const navItems: NavItem[] = [
     { to: '/dashboard', label: 'Workspace', icon: <HomeIcon className="w-5 h-5 shrink-0" /> },
+    { to: '/invoices', label: 'Invoices', icon: <DocumentIcon className="w-5 h-5 shrink-0" /> },
+    { to: '/quotations', label: 'Quotations', icon: <ClipboardListIcon className="w-5 h-5 shrink-0" /> },
+    { to: '/challans', label: 'Delivery Challans', icon: <TruckIcon className="w-5 h-5 shrink-0" /> },
+    { to: '/documents/history', label: 'Document History', icon: <ClockIcon className="w-5 h-5 shrink-0" /> },
     { to: '/customers', label: 'Customers', icon: <UsersIcon className="w-5 h-5 shrink-0" /> },
     { to: '/items', label: 'Items & Services', icon: <BoxIcon className="w-5 h-5 shrink-0" /> },
     ...(businessContext?.showCompanyProfile
@@ -105,9 +118,9 @@ export const BusinessLayout: React.FC = () => {
 
   const bottomItems: NavItem[] = [
     { to: '/dashboard', label: 'Home', icon: <HomeIcon className="w-5 h-5" /> },
-    { to: '/customers', label: 'Customers', icon: <UsersIcon className="w-5 h-5" /> },
-    { to: '/items', label: 'Items', icon: <BoxIcon className="w-5 h-5" /> },
-    { to: '/settings', label: 'Settings', icon: <SettingsIcon className="w-5 h-5" /> },
+    { to: '/invoices', label: 'Invoices', icon: <DocumentIcon className="w-5 h-5" /> },
+    { to: '/quotations', label: 'Quotes', icon: <ClipboardListIcon className="w-5 h-5" /> },
+    { to: '/challans', label: 'Challans', icon: <TruckIcon className="w-5 h-5" /> },
   ];
 
   return (
@@ -129,6 +142,16 @@ export const BusinessLayout: React.FC = () => {
           menuButtonRef={menuBtnRef}
           onLogout={() => void handleLogout()}
         />
+
+        {businessContext?.sandboxMode && (
+          <div
+            role="region"
+            aria-label="Sandbox test mode indicator"
+            className="bg-red-700 text-white px-4 py-1.5 text-center text-xs font-semibold tracking-wide"
+          >
+            SANDBOX — TEST MODE &bull; Synthetic database &amp; test numbers only &bull; Not for real business use
+          </div>
+        )}
 
         {logoutError && (
           <div

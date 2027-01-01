@@ -6,12 +6,32 @@ import type {
   TaxMode,
 } from '../../admin/types';
 
+export interface DocumentIssuanceFlagsDTO {
+  gstInvoice: boolean;
+  nonGstInvoice: boolean;
+  quotation: boolean;
+  challan: boolean;
+}
+
+export interface BusinessCapabilitiesDTO {
+  invoiceTemplateAssigned: boolean;
+  quotationTemplateAssigned: boolean;
+  challanTemplateAssigned: boolean;
+  realIssuanceEnabled: boolean;
+  documentIssuance?: DocumentIssuanceFlagsDTO;
+  sandboxMode?: boolean;
+  quotationWorkflowEnabled: boolean;
+  challanWorkflowEnabled: boolean;
+}
+
 export interface BusinessContextDTO {
   businessId: string;
   companyName: string;
   status: 'active';
   showCompanyProfile: boolean;
   defaultTaxMode: TaxMode;
+  sandboxMode?: boolean;
+  capabilities?: BusinessCapabilitiesDTO;
   account: {
     name: string;
     email: string;

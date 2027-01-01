@@ -29,6 +29,8 @@ export interface RendererDefinition {
   supportedDocumentTypes: ReadonlyArray<DocumentType>;
   supportedSchemaVersions: ReadonlyArray<number>;
   fontRequirements: ReadonlyArray<string>;
+  /** Guarantees unremovable TEST DOCUMENT watermark on every page in sandbox mode. */
+  supportsSandboxWatermark: boolean;
   validateConfig: (raw: unknown) => {
     valid: boolean;
     config?: DeclarativeTemplateConfig;
@@ -56,6 +58,7 @@ const REGISTERED_RENDERERS: ReadonlyArray<RendererDefinition> = [
     supportedDocumentTypes: ['invoice', 'quotation', 'challan'],
     supportedSchemaVersions: [TEMPLATE_SCHEMA_VERSION],
     fontRequirements: APPROVED_FONT_FAMILIES,
+    supportsSandboxWatermark: true,
     validateConfig: validateDeclarativeTemplateConfig,
     createDefaultConfig(documentType: DocumentType) {
       if (documentType === 'quotation') return createDefaultQuotationConfig();
@@ -74,6 +77,7 @@ const REGISTERED_RENDERERS: ReadonlyArray<RendererDefinition> = [
     supportedDocumentTypes: ['invoice'],
     supportedSchemaVersions: [TEMPLATE_SCHEMA_VERSION],
     fontRequirements: APPROVED_FONT_FAMILIES,
+    supportsSandboxWatermark: true,
     validateConfig: validateDeclarativeTemplateConfig,
     createDefaultConfig: () => createDefaultIndustrialInvoiceConfig(),
     buildDocDefinition(dto, config) {

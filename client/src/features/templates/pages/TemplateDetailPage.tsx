@@ -138,11 +138,9 @@ export const TemplateDetailPage: React.FC = () => {
                 >
                   Edit Draft
                 </Button>
-                {tpl.documentType === 'invoice' && (
-                  <Button size="sm" onClick={() => setActionDialog('publish')}>
-                    Publish Version
-                  </Button>
-                )}
+                <Button size="sm" onClick={() => setActionDialog('publish')}>
+                  Publish Version
+                </Button>
               </>
             )}
             {tpl.status === 'published' && (
@@ -190,10 +188,10 @@ export const TemplateDetailPage: React.FC = () => {
       </div>
 
       {tpl.documentType !== 'invoice' && (
-        <div className="rounded-lg bg-[var(--bm-warning-soft)] text-[var(--bm-warning-text)] px-4 py-3 text-xs">
-          <strong>Preview-only foundation (Phase 8):</strong> {tpl.documentType} drafts and
-          synthetic previews are supported in Phase 6. Production publication and business
-          assignment remain blocked until Phase 8 approval.
+        <div className="rounded-lg bg-[var(--bm-primary-soft)] text-[var(--bm-primary-soft-text)] px-4 py-3 text-xs">
+          <strong>Drafting &amp; Template Ready:</strong> {tpl.documentType} templates can now be
+          published and assigned for draft PDF previews. Official {tpl.documentType} issuance
+          remains server-locked (<code>realIssuanceEnabled: false</code>).
         </div>
       )}
 

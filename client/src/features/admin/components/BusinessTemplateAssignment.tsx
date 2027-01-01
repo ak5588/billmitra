@@ -13,10 +13,10 @@ interface BusinessTemplateAssignmentProps {
   onUpdated: () => void;
 }
 
-const DOC_TYPES: Array<{ type: DocumentType; label: string; previewOnly: boolean }> = [
-  { type: 'invoice', label: 'Invoice', previewOnly: false },
-  { type: 'quotation', label: 'Quotation', previewOnly: true },
-  { type: 'challan', label: 'Delivery Challan', previewOnly: true },
+const DOC_TYPES: Array<{ type: DocumentType; label: string }> = [
+  { type: 'invoice', label: 'Invoice' },
+  { type: 'quotation', label: 'Quotation' },
+  { type: 'challan', label: 'Delivery Challan' },
 ];
 
 export const BusinessTemplateAssignment: React.FC<BusinessTemplateAssignmentProps> = ({
@@ -124,7 +124,7 @@ export const BusinessTemplateAssignment: React.FC<BusinessTemplateAssignmentProp
         <p className="text-sm text-[var(--bm-text-muted)]">Loading template versions...</p>
       ) : (
         <div className="space-y-4">
-          {DOC_TYPES.map(({ type, label, previewOnly }) => {
+          {DOC_TYPES.map(({ type, label }) => {
             const currentId = assignedTemplates[type];
             const currentTpl = currentId
               ? allTemplates.find((t) => t.id === currentId) || null
@@ -141,9 +141,6 @@ export const BusinessTemplateAssignment: React.FC<BusinessTemplateAssignmentProp
                 <div className="space-y-1 min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-semibold text-sm text-[var(--bm-text)]">{label}</span>
-                    {previewOnly && (
-                      <StatusBadge label="Preview Foundation" tone="warning" />
-                    )}
                     {currentTpl?.status === 'retired' && (
                       <StatusBadge label="Retired (Still Active)" tone="neutral" />
                     )}
@@ -164,28 +161,24 @@ export const BusinessTemplateAssignment: React.FC<BusinessTemplateAssignmentProp
                   <select
                     aria-label={`Select published ${label} template`}
                     value={selection[type]}
-                    disabled={previewOnly}
                     onChange={(e) => setSelection((s) => ({ ...s, [type]: e.target.value }))}
-                    className="rounded-lg border border-[var(--bm-border-strong)] bg-[var(--bm-bg)] px-3 py-1.5 text-xs text-[var(--bm-text)] min-w-[210px] disabled:opacity-60 disabled:cursor-not-allowed"
+                    className="rounded-lg border border-[var(--bm-border-strong)] bg-[var(--bm-bg)] px-3 py-1.5 text-xs text-[var(--bm-text)] min-w-[210px]"
                   >
-                    <option value="">
-                      {previewOnly ? 'Preview-only (deferred to Phase 8)' : 'Select published version...'}
-                    </option>
+                    <option value="">Select published version...</option>
                     {currentTpl?.status === 'retired' && (
                       <option value={currentTpl.id}>
                         {currentTpl.name} v{currentTpl.versionNumber} (Retired)
                       </option>
                     )}
-                    {!previewOnly &&
-                      publishedOptions.map((t) => (
-                        <option key={t.id} value={t.id}>
-                          {t.name} v{t.versionNumber}
-                        </option>
-                      ))}
+                    {publishedOptions.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.name} v{t.versionNumber}
+                      </option>
+                    ))}
                   </select>
                   <Button
                     size="sm"
-                    disabled={previewOnly || !selection[type] || selection[type] === (currentId || '')}
+                    disabled={!selection[type] || selection[type] === (currentId || '')}
                     isLoading={busyType === type}
                     onClick={() => void handleAssign(type)}
                   >

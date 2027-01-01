@@ -13,7 +13,9 @@
     "typecheck": "npm run typecheck:client && npm run typecheck:server",
     "typecheck:client": "npm --prefix client run typecheck",
     "typecheck:server": "npm --prefix server run typecheck",
-    "install:all": "npm install && npm --prefix client install && npm --prefix server install"
+    "install:all": "npm install && npm --prefix client install && npm --prefix server install",
+    "sandbox:setup": "npm --prefix server run sandbox:setup",
+    "sandbox:dev": "concurrently -n SBX_CLIENT,SBX_API -c magenta,yellow \"npm --prefix client run dev -- --mode sandbox --host 127.0.0.1 --port 3100 --strictPort\" \"npm --prefix server run sandbox:dev\""
   },
   "devDependencies": {
     "concurrently": "^9.1.2"

@@ -436,10 +436,11 @@ describe('BillMitra V2 Phase 6 — Final Reliability Verification', () => {
     assert.equal(validOptional.valid, true);
   });
 
-  it('enforces quotation and challan as preview-only (draft + preview ok, publish + assign blocked)', async () => {
+  it('enforces validated publication and assignment for quotation and challan in Phase 8 while keeping cross-type assignment rejected', async () => {
+    let expectedRev = bizARev;
     for (const [name, cfg, fixtureKey] of [
-      ['Quote Preview', createDefaultQuotationConfig(), 'quotation'],
-      ['Challan Preview', createDefaultChallanConfig(), 'challan'],
+      ['Quote Std P8', createDefaultQuotationConfig(), 'quotation'],
+      ['Challan Std P8', createDefaultChallanConfig(), 'challan'],
     ] as const) {
       const created = await request(app)
         .post('/api/v2/admin/templates')
@@ -471,17 +472,27 @@ describe('BillMitra V2 Phase 6 — Final Reliability Verification', () => {
         .set(CSRF)
         .set('Cookie', adminCookie)
         .send({ expectedRevision: 0 });
-      assert.equal(pub.status, 403);
-      assert.equal(pub.body.code, 'PREVIEW_ONLY_DOCUMENT_TYPE');
+      assert.equal(pub.status, 200);
+      assert.equal(pub.body.template.status, 'published');
+
+      const wrongSlot = cfg.documentType === 'quotation' ? 'challan' : 'quotation';
+      const mismatch = await request(app)
+        .put(`/api/v2/admin/businesses/${bizAId}/templates/${wrongSlot}`)
+        .set('Origin', TEST_ORIGIN)
+        .set(CSRF)
+        .set('Cookie', adminCookie)
+        .send({ templateId: id, expectedRevision: expectedRev });
+      assert.equal(mismatch.status, 400);
+      assert.equal(mismatch.body.code, 'TEMPLATE_TYPE_MISMATCH');
 
       const assign = await request(app)
         .put(`/api/v2/admin/businesses/${bizAId}/templates/${cfg.documentType}`)
         .set('Origin', TEST_ORIGIN)
         .set(CSRF)
         .set('Cookie', adminCookie)
-        .send({ templateId: id, expectedRevision: bizARev });
-      assert.equal(assign.status, 403);
-      assert.equal(assign.body.code, 'PREVIEW_ONLY_DOCUMENT_TYPE');
+        .send({ templateId: id, expectedRevision: expectedRev });
+      assert.equal(assign.status, 200);
+      expectedRev = assign.body.revision;
     }
   });
 

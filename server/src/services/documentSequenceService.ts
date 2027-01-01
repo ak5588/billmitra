@@ -222,7 +222,8 @@ export async function configureDocumentSequence(
 export async function ensureSequenceDocumentExists(
   businessId: string,
   documentType: DocumentType,
-  financialYear: string
+  financialYear: string,
+  prefixOverride?: string
 ): Promise<IDocumentSequence & { _id: Types.ObjectId }> {
   await ensureSequenceIndexes();
   const bId = new Types.ObjectId(businessId);
@@ -237,12 +238,13 @@ export async function ensureSequenceDocumentExists(
   }
 
   try {
+    const resolvedPrefix = prefixOverride?.trim().toUpperCase() || defaultPrefixForType(documentType);
     const created = await DocumentSequence.create({
       businessId: bId,
       documentType,
       financialYear,
       series: 'default',
-      prefix: defaultPrefixForType(documentType),
+      prefix: resolvedPrefix,
       startingNumber: 1,
       lastAllocated: 0,
       sequenceVersion: 0,

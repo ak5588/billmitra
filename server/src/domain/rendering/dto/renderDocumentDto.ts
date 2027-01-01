@@ -32,6 +32,8 @@ export interface RenderLineDTO {
   igstPaise: number;
   totalTaxPaise: number;
   lineTotalPaise: number;
+  declaredUnitValue?: string | null;
+  declaredLineValuePaise?: number | null;
 }
 
 export interface RenderDocumentDTO {
@@ -39,6 +41,10 @@ export interface RenderDocumentDTO {
   calculationVersion: string;
   isSyntheticPreview: boolean;
   previewBannerText: string | null;
+  isDraftPreview?: boolean;
+  draftBannerText?: string | null;
+  isSandboxTest?: boolean;
+  sandboxBannerText?: string | null;
   documentType: DocumentType;
   documentTitle: string;
   documentClassification: 'gst_tax_invoice' | 'non_gst_invoice' | 'quotation' | 'delivery_challan';
@@ -97,8 +103,20 @@ export interface RenderDocumentDTO {
   notes: string;
   typeMeta?: {
     validityDays?: string;
+    validityDate?: string;
+    deliveryLeadTime?: string;
     movementPurpose?: string;
+    dispatchDate?: string;
+    transporterName?: string;
+    vehicleNumber?: string;
+    transportReference?: string;
     referenceNumber?: string;
+    challanValuation?: {
+      status: 'none' | 'partial' | 'complete';
+      valuedLineCount: number;
+      unvaluedLineCount: number;
+      totalDeclaredValuePaise: number | null;
+    };
   };
   branding: RenderBrandingImages;
   templateIdentity: {
@@ -224,6 +242,8 @@ export function buildRenderDocumentDtoFromSnapshot(params: {
       igstPaise: l.igstPaise,
       totalTaxPaise: l.totalTaxPaise,
       lineTotalPaise: l.lineTotalPaise,
+      declaredUnitValue: l.declaredUnitValue ?? null,
+      declaredLineValuePaise: l.declaredLineValuePaise ?? null,
     })),
     totals: {
       ...doc.totals,
@@ -232,6 +252,50 @@ export function buildRenderDocumentDtoFromSnapshot(params: {
     },
     terms: doc.terms || '',
     notes: doc.notes || '',
+    typeMeta: (() => {
+      const td = (doc.typeDetails || {}) as Record<string, unknown>;
+      if (doc.type === 'quotation') {
+        return {
+          validityDate: typeof td.validityDate === 'string' ? td.validityDate : undefined,
+          deliveryLeadTime: typeof td.deliveryLeadTime === 'string' ? td.deliveryLeadTime : undefined,
+          referenceNumber: typeof td.referenceNumber === 'string' ? td.referenceNumber : undefined,
+        };
+      }
+      if (doc.type === 'challan') {
+        const purposeLabels: Record<string, string> = {
+          job_work: 'Job Work',
+          goods_transfer: 'Goods Transfer',
+          return: 'Return',
+          other: 'Other',
+        };
+        const rawPurpose = typeof td.movementPurpose === 'string' ? td.movementPurpose : '';
+        const custom = typeof td.movementPurposeCustom === 'string' ? td.movementPurposeCustom : '';
+        const movementPurpose =
+          rawPurpose === 'other' && custom
+            ? custom
+            : purposeLabels[rawPurpose] || custom || undefined;
+        const valStatus =
+          td.valuationStatus === 'complete' || td.valuationStatus === 'partial' || td.valuationStatus === 'none'
+            ? td.valuationStatus
+            : 'none';
+        return {
+          movementPurpose,
+          referenceNumber: typeof td.referenceNumber === 'string' ? td.referenceNumber : undefined,
+          dispatchDate: typeof td.dispatchDate === 'string' ? td.dispatchDate : undefined,
+          transporterName: typeof td.transporterName === 'string' ? td.transporterName : undefined,
+          vehicleNumber: typeof td.vehicleNumber === 'string' ? td.vehicleNumber : undefined,
+          transportReference: typeof td.transportReference === 'string' ? td.transportReference : undefined,
+          challanValuation: {
+            status: valStatus,
+            valuedLineCount: typeof td.valuedLineCount === 'number' ? td.valuedLineCount : 0,
+            unvaluedLineCount: typeof td.unvaluedLineCount === 'number' ? td.unvaluedLineCount : 0,
+            totalDeclaredValuePaise:
+              typeof td.totalDeclaredValuePaise === 'number' ? td.totalDeclaredValuePaise : null,
+          },
+        };
+      }
+      return undefined;
+    })(),
     branding,
     templateIdentity,
   };

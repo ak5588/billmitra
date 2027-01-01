@@ -1,6 +1,6 @@
 # Incremental implementation roadmap
 
-Status: **Phases 0–5 completed and manually accepted by the owner; Phase 6 implemented and build/integration verified (awaiting owner manual acceptance). Phase 7 is not authorized.** Real GST invoicing remains blocked (`realIssuanceEnabled: false`) pending Phase 7 invoice workflow and qualified GST statutory review.
+Status: **Phases 0–7 accepted; Phase 8, Phase 9, Phase 10 & Phase 10.1 implemented and automated-verified (`84/84` PASS across `24/24` suites, live `billmitra` DB verified with `invoices: 0`; awaiting owner manual browser QA). Phase 11 is not authorized.** Real document issuance remains blocked (`realIssuanceEnabled: false`, all 4 flags `false`) pending statutory review and explicit owner activation approval.
 
 | Phase | Scope / requirements | Acceptance gate |
 |---|---|---|

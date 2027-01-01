@@ -5,15 +5,18 @@ import {
   requireBusinessContext,
   requireRole,
 } from '../../middlewares/authMiddleware';
-import { getBusinessContext, getBusinessProfile } from '../../controllers/businessController';
+import { createGetBusinessContext, getBusinessProfile } from '../../controllers/businessController';
 
-export function createV2BusinessRouter(config: AppConfig = env) {
+export function createV2BusinessRouter(
+  config: AppConfig = env,
+  options?: { sandboxMode?: boolean }
+) {
   const router = Router();
   const authMiddleware = createAuthMiddleware(config);
 
   router.use(authMiddleware, requireRole('business_owner'), requireBusinessContext);
 
-  router.get('/context', getBusinessContext);
+  router.get('/context', createGetBusinessContext(options));
   router.get('/profile', getBusinessProfile);
 
   return router;

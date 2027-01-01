@@ -17,6 +17,7 @@ import { createV2DocumentsRouter } from './routes/v2/documents';
 import { createV2TemplatesAdminRouter } from './routes/v2/templates';
 import { resolveAssignedTemplateVersion } from './services/templateAssignmentService';
 import { createLegacyInvoiceRouter } from './routes/invoice';
+import { LOCKED_ISSUANCE_CONFIG } from './domain/documents/issuance/issuanceControl';
 import type { IssuanceDependencies } from './types/document';
 
 export interface CreateAppOptions {
@@ -53,6 +54,14 @@ export function createApp(options: CreateAppOptions = {}) {
       },
       methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
       allowedHeaders: ['Content-Type', 'X-BillMitra-CSRF', 'Idempotency-Key'],
+      exposedHeaders: [
+        'Content-Disposition',
+        'X-BillMitra-Filename',
+        'X-BillMitra-Document-Type',
+        'X-BillMitra-Document-Revision',
+        'X-BillMitra-Template-Version',
+        'X-BillMitra-Sandbox',
+      ],
       credentials: true,
     })
   );
@@ -78,23 +87,32 @@ export function createApp(options: CreateAppOptions = {}) {
   });
 
   // Versioned V2 APIs
+  const effectiveIssuanceDeps: IssuanceDependencies = {
+    realIssuanceEnabled: false,
+    sandboxMode: false,
+    templateResolver: resolveAssignedTemplateVersion,
+    ...options.issuanceDeps,
+    // Keep normal/default createApp() locked unless caller explicitly configures issuanceControl
+    // or (for internal tests) passes realIssuanceEnabled: true.
+    ...(options.issuanceDeps?.issuanceControl
+      ? { issuanceControl: options.issuanceDeps.issuanceControl }
+      : options.issuanceDeps?.realIssuanceEnabled === true
+        ? {}
+        : { issuanceControl: LOCKED_ISSUANCE_CONFIG }),
+  };
+  const isSandboxMode =
+    effectiveIssuanceDeps.sandboxMode === true ||
+    effectiveIssuanceDeps.issuanceControl?.sandboxMode === true;
+
   app.use('/api/v2/auth', createV2AuthRouter(config));
   app.use('/api/v2/admin', createV2AdminRouter(config));
   app.use('/api/v2/admin', createV2TemplatesAdminRouter(config));
-  app.use('/api/v2/business', createV2BusinessRouter(config));
+  app.use('/api/v2/business', createV2BusinessRouter(config, { sandboxMode: isSandboxMode }));
   app.use('/api/v2/assets', createV2AssetsRouter(config));
   app.use('/api/v2/customers', createV2CustomersRouter(config));
   app.use('/api/v2/items', createV2ItemsRouter(config));
-  // Real published-template resolver is connected, while realIssuanceEnabled ALWAYS
-  // defaults to false until explicit production activation after Phase 7 + GST review.
-  app.use(
-    '/api/v2/documents',
-    createV2DocumentsRouter(config, {
-      realIssuanceEnabled: false,
-      templateResolver: resolveAssignedTemplateVersion,
-      ...options.issuanceDeps,
-    })
-  );
+  // Real issuance remains strictly locked (LOCKED_ISSUANCE_CONFIG) in normal dev & production.
+  app.use('/api/v2/documents', createV2DocumentsRouter(config, effectiveIssuanceDeps));
 
   // Hardened legacy routes (no signup, no query tokens, no Bearer bypass, legacy invoices disabled)
   app.use('/auth', createLegacyAuthRouter(config));

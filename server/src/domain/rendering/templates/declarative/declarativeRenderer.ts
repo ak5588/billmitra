@@ -125,7 +125,7 @@ function renderSection(
   const { primaryColor, secondaryColor, accentSoftColor, borderColor, mutedTextColor, headingFontSize, tableHeaderStyle } = config.theme;
   const isGst = dto.documentClassification === 'gst_tax_invoice';
   const showTaxBreakdown =
-    isGst || (dto.documentClassification === 'quotation' && dto.placeOfSupply !== null);
+    isGst || (dto.documentClassification === 'quotation' && dto.supplyKind !== null);
 
   switch (section.type) {
     case 'companyHeader': {
@@ -252,17 +252,48 @@ function renderSection(
                   : 'Intra-State (CGST + SGST)',
           },
         ]);
-      } else if (dto.typeMeta?.validityDays || dto.typeMeta?.movementPurpose) {
-        cells.push([
-          {
-            text: dto.typeMeta?.validityDays ? 'Validity:' : 'Purpose:',
-            bold: true,
-            color: mutedTextColor,
-          },
-          { text: dto.typeMeta?.validityDays || dto.typeMeta?.movementPurpose || '—', bold: false },
-          { text: 'Reference:', bold: true, color: mutedTextColor },
-          { text: dto.typeMeta?.referenceNumber || '—' },
-        ]);
+      } else if (dto.documentType === 'quotation') {
+        if (dto.typeMeta?.validityDate || dto.typeMeta?.validityDays || dto.typeMeta?.referenceNumber) {
+          cells.push([
+            { text: 'Validity:', bold: true, color: mutedTextColor },
+            { text: dto.typeMeta?.validityDate || dto.typeMeta?.validityDays || '—', bold: false },
+            { text: 'Reference:', bold: true, color: mutedTextColor },
+            { text: dto.typeMeta?.referenceNumber || '—' },
+          ]);
+        }
+        if (dto.typeMeta?.deliveryLeadTime) {
+          cells.push([
+            { text: 'Lead Time:', bold: true, color: mutedTextColor },
+            { text: dto.typeMeta.deliveryLeadTime, bold: false },
+            { text: '', bold: false, color: mutedTextColor },
+            { text: '' },
+          ]);
+        }
+      } else if (dto.documentType === 'challan') {
+        if (dto.typeMeta?.movementPurpose || dto.typeMeta?.referenceNumber) {
+          cells.push([
+            { text: 'Purpose:', bold: true, color: mutedTextColor },
+            { text: dto.typeMeta?.movementPurpose || '—', bold: false },
+            { text: 'Reference:', bold: true, color: mutedTextColor },
+            { text: dto.typeMeta?.referenceNumber || '—' },
+          ]);
+        }
+        if (dto.typeMeta?.dispatchDate || dto.typeMeta?.vehicleNumber) {
+          cells.push([
+            { text: 'Dispatch Date:', bold: true, color: mutedTextColor },
+            { text: dto.typeMeta?.dispatchDate || '—', bold: false },
+            { text: 'Vehicle No:', bold: true, color: mutedTextColor },
+            { text: dto.typeMeta?.vehicleNumber || '—' },
+          ]);
+        }
+        if (dto.typeMeta?.transporterName || dto.typeMeta?.transportReference) {
+          cells.push([
+            { text: 'Transporter:', bold: true, color: mutedTextColor },
+            { text: dto.typeMeta?.transporterName || '—', bold: false },
+            { text: 'Transport Ref:', bold: true, color: mutedTextColor },
+            { text: dto.typeMeta?.transportReference || '—' },
+          ]);
+        }
       }
 
       return {
@@ -318,19 +349,45 @@ function renderSection(
     }
 
     case 'itemTable': {
+      const challanVal = dto.documentType === 'challan' ? dto.typeMeta?.challanValuation : undefined;
+      const showChallanDeclared = Boolean(challanVal && challanVal.status !== 'none');
+
       const cols = config.columns.filter((c) => {
+        if (dto.documentType === 'challan') {
+          if (c.key === 'taxRate' || c.key === 'taxAmount' || c.key === 'taxable' || c.key === 'discount') {
+            return false;
+          }
+          if (!showChallanDeclared && (c.key === 'rate' || c.key === 'total')) {
+            return false;
+          }
+        }
         if (!showTaxBreakdown && (c.key === 'taxRate' || c.key === 'taxAmount' || c.key === 'taxable')) {
           return false;
         }
         return true;
       });
+      // For valued challans, ensure declared unit & line value columns appear cleanly even if template omitted rate/total.
+      const effectiveCols = [...cols];
+      if (showChallanDeclared) {
+        if (!effectiveCols.some((c) => c.key === 'rate')) {
+          effectiveCols.push({ key: 'rate', label: 'Declared Unit', widthWeight: 16, align: 'right' });
+        }
+        if (!effectiveCols.some((c) => c.key === 'total')) {
+          effectiveCols.push({ key: 'total', label: 'Declared Value', widthWeight: 18, align: 'right' });
+        }
+      }
       const printableWidthPt =
         A4_WIDTH_PT - config.page.marginsPt.left - config.page.marginsPt.right;
-      const layoutCheck = computeTableColumnWidths(cols, printableWidthPt);
+      const layoutCheck = computeTableColumnWidths(effectiveCols, printableWidthPt);
       const widths = layoutCheck.widths;
 
-      const headerRow = cols.map((c) => ({
-        text: c.label,
+      const headerRow = effectiveCols.map((c) => ({
+        text:
+          showChallanDeclared && c.key === 'rate'
+            ? 'Decl. Unit Val'
+            : showChallanDeclared && c.key === 'total'
+              ? 'Decl. Line Val'
+              : c.label,
         bold: true,
         alignment: c.align,
         noWrap: c.key !== 'item',
@@ -344,11 +401,24 @@ function renderSection(
       }));
 
       const dataRows = dto.lines.map((line) =>
-        cols.map((c, colIdx) => {
-          const cellText =
-            c.key === 'rate'
-              ? safeRateCell(line.unitRate)
-              : getColumnCellValue(c.key, line, showTaxBreakdown);
+        effectiveCols.map((c, colIdx) => {
+          let cellText: string;
+          if (dto.documentType === 'challan' && c.key === 'rate') {
+            cellText =
+              line.declaredUnitValue !== null && line.declaredUnitValue !== undefined
+                ? safeRateCell(line.declaredUnitValue)
+                : '—';
+          } else if (dto.documentType === 'challan' && c.key === 'total') {
+            cellText =
+              line.declaredLineValuePaise !== null && line.declaredLineValuePaise !== undefined
+                ? formatIndianRupeesFromPaise(line.declaredLineValuePaise)
+                : 'Not declared';
+          } else {
+            cellText =
+              c.key === 'rate'
+                ? safeRateCell(line.unitRate)
+                : getColumnCellValue(c.key, line, showTaxBreakdown);
+          }
           const colW = widths[colIdx];
           const maxCharsNoWrap =
             typeof colW === 'number'
@@ -368,7 +438,7 @@ function renderSection(
         })
       );
 
-      return {
+      const tableBlock = {
         table: {
           headerRows: 1,
           widths,
@@ -376,8 +446,69 @@ function renderSection(
           body: [headerRow, ...dataRows],
         },
         layout: buildTableLayout(config),
-        margin: [0, 0, 0, 10],
+        margin: [0, 0, 0, showChallanDeclared ? 6 : 10],
       };
+
+      if (showChallanDeclared && challanVal && challanVal.totalDeclaredValuePaise !== null) {
+        const isPartial = challanVal.status === 'partial';
+        return {
+          stack: [
+            tableBlock,
+            {
+              columnGap: 12,
+              columns: [
+                {
+                  text: isPartial
+                    ? `Note: ${challanVal.unvaluedLineCount} of ${challanVal.valuedLineCount + challanVal.unvaluedLineCount} line(s) have no declared value. Not a GST invoice or complete goods total.`
+                    : 'Declared valuation is operational document information only — not a tax invoice.',
+                  fontSize: 7.5,
+                  color: mutedTextColor,
+                  width: '*',
+                },
+                {
+                  width: 245,
+                  table: {
+                    widths: ['*', 95],
+                    body: [
+                      [
+                        {
+                          text: isPartial
+                            ? `Valued Lines Subtotal (${challanVal.valuedLineCount}/${challanVal.valuedLineCount + challanVal.unvaluedLineCount})`
+                            : 'Total Declared Value',
+                          bold: true,
+                          color: primaryColor,
+                          fillColor: accentSoftColor,
+                        },
+                        {
+                          text: formatIndianRupeesFromPaise(challanVal.totalDeclaredValuePaise),
+                          bold: true,
+                          color: primaryColor,
+                          fillColor: accentSoftColor,
+                          alignment: 'right',
+                        },
+                      ],
+                    ],
+                  },
+                  layout: {
+                    hLineWidth: () => 0.5,
+                    vLineWidth: () => 0.5,
+                    hLineColor: () => primaryColor,
+                    vLineColor: () => primaryColor,
+                    paddingTop: () => 4,
+                    paddingBottom: () => 4,
+                    paddingLeft: () => 6,
+                    paddingRight: () => 6,
+                  },
+                },
+              ],
+              unbreakable: true,
+              margin: [0, 0, 0, 10],
+            },
+          ],
+        };
+      }
+
+      return tableBlock;
     }
 
     case 'taxSummary': {
@@ -454,6 +585,7 @@ function renderSection(
     }
 
     case 'grandTotal': {
+      const totalLabel = dto.documentType === 'quotation' ? 'ESTIMATED TOTAL' : 'GRAND TOTAL';
       return {
         columns: [
           { text: '', width: '*' },
@@ -463,7 +595,7 @@ function renderSection(
               widths: ['*', 105],
               body: [
                 [
-                  { text: 'GRAND TOTAL', bold: true, fontSize: config.theme.baseFontSize + 1.5, color: '#FFFFFF', fillColor: primaryColor },
+                  { text: totalLabel, bold: true, fontSize: config.theme.baseFontSize + 1.5, color: '#FFFFFF', fillColor: primaryColor },
                   { text: dto.totals.grandTotalFormatted, bold: true, fontSize: config.theme.baseFontSize + 1.5, color: '#FFFFFF', fillColor: primaryColor, alignment: 'right' },
                 ],
               ],
@@ -585,22 +717,49 @@ export function buildDeclarativePdfDefinition(
   }
 
   const { top, right, bottom, left } = config.page.marginsPt;
-  const effectiveTop = dto.isSyntheticPreview ? Math.max(top, 42) : top;
+  const hasBanner = Boolean(dto.isSyntheticPreview || dto.isDraftPreview || dto.isSandboxTest);
+  const effectiveTop = hasBanner ? Math.max(top, 42) : top;
 
-  const syntheticBannerBlock = dto.isSyntheticPreview
+  const sandboxLabel = dto.sandboxBannerText || 'TEST DOCUMENT — NOT FOR BUSINESS USE';
+  const bannerConfig = dto.isSyntheticPreview
+    ? {
+        text:
+          dto.previewBannerText ||
+          'SYNTHETIC TEMPLATE PREVIEW — NOT AN ISSUED DOCUMENT',
+        textColor: '#92400E',
+        fillColor: '#FEF3C7',
+        borderColor: '#D97706',
+      }
+    : dto.isSandboxTest
+      ? {
+          text: dto.isDraftPreview
+            ? `${sandboxLabel}  •  ${dto.draftBannerText || 'DRAFT — NOT ISSUED'}`
+            : sandboxLabel,
+          textColor: '#991B1B',
+          fillColor: '#FEE2E2',
+          borderColor: '#DC2626',
+        }
+      : dto.isDraftPreview
+        ? {
+            text: dto.draftBannerText || 'DRAFT — NOT ISSUED',
+            textColor: '#1E3A8A',
+            fillColor: '#DBEAFE',
+            borderColor: '#2563EB',
+          }
+        : null;
+
+  const headerBannerBlock = bannerConfig
     ? {
         table: {
           widths: ['*'],
           body: [
             [
               {
-                text:
-                  dto.previewBannerText ||
-                  'SYNTHETIC TEMPLATE PREVIEW — NOT AN ISSUED DOCUMENT',
+                text: bannerConfig.text,
                 bold: true,
                 fontSize: 7.5,
-                color: '#92400E',
-                fillColor: '#FEF3C7',
+                color: bannerConfig.textColor,
+                fillColor: bannerConfig.fillColor,
                 alignment: 'center',
               },
             ],
@@ -609,8 +768,8 @@ export function buildDeclarativePdfDefinition(
         layout: {
           hLineWidth: () => 0.5,
           vLineWidth: () => 0.5,
-          hLineColor: () => '#D97706',
-          vLineColor: () => '#D97706',
+          hLineColor: () => bannerConfig.borderColor,
+          vLineColor: () => bannerConfig.borderColor,
           paddingTop: () => 3,
           paddingBottom: () => 3,
         },
@@ -628,7 +787,7 @@ export function buildDeclarativePdfDefinition(
       color: config.theme.textColor,
       lineHeight: 1.22,
     },
-    ...(syntheticBannerBlock ? { header: () => syntheticBannerBlock } : {}),
+    ...(headerBannerBlock ? { header: () => headerBannerBlock } : {}),
     footer: (currentPage: number, pageCount: number) => ({
       columns: [
         {

@@ -28,6 +28,18 @@ export function getSafeInternalRedirect(candidate: unknown, role: UserRole): str
     candidate === '/company' ||
     candidate === '/settings' ||
     candidate === '/account/change-password' ||
+    candidate === '/invoices' ||
+    candidate.startsWith('/invoices/') ||
+    candidate.startsWith('/invoices?') ||
+    candidate === '/quotations' ||
+    candidate.startsWith('/quotations/') ||
+    candidate.startsWith('/quotations?') ||
+    candidate === '/challans' ||
+    candidate.startsWith('/challans/') ||
+    candidate.startsWith('/challans?') ||
+    candidate === '/documents/history' ||
+    candidate.startsWith('/documents/history/') ||
+    candidate.startsWith('/documents/history?') ||
     candidate === '/customers' ||
     candidate.startsWith('/customers/') ||
     candidate.startsWith('/customers?') ||
