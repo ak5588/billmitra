@@ -110,3 +110,15 @@ No membership collection, stock ledger, payments, subscription or permanent PDF 
 - Added `scope: 'business' | 'platform'` (default `'business'` for backward compatibility with existing Phase 2–5 records) and index `{ scope: 1, createdAt: -1, _id: -1 }`.
 - `affectedBusinessId` is now `ObjectId | null` (`default: null`): schema validation **requires** a valid `Business` ID for `scope: 'business'` events and **requires `null`** for `scope: 'platform'` events (`template_created`, `template_published`, `template_retired`).
 - Added `template_created`, `template_published`, `template_retired` (platform-scoped) and `template_assigned`, `template_assignment_cleared` (business-scoped).
+
+## Phase 8 additive fields (Implemented)
+- `documents.lines[]` (additive, nullable, backward-compatible — zero destructive migration):
+  - `declaredUnitValue`: `string | null` (default `null`; challan only — `null` distinct from explicit `'0'`).
+  - `declaredLineValuePaise`: `number | null` (default `null`; server-computed integer paise via `CHALLAN_VAL_V1`).
+- `documents.typeDetails` (existing `Mixed` field, structured per immutable `type`):
+  - **Quotation:** `validityDate`, `referenceNumber`, `deliveryLeadTime`.
+  - **Challan:** `movementPurpose` (`job_work | goods_transfer | return | other | ''`), `movementPurposeCustom`, `dispatchDate`, `referenceNumber`, `transporterName`, `vehicleNumber`, `transportReference`, plus server-computed `valuationStatus` (`none | partial | complete`), `valuedLineCount`, `unvaluedLineCount`, `totalDeclaredValuePaise`.
+- `document_sequences`: Independent per `(businessId, documentType, financialYear, series)` with defaults `INV`, `QT`, `DC`. Zero rows created during drafts, previews, or blocked issuance.
+
+## Phase 9 additive indexes (Implemented)
+- `documents`: Added `doc_tenant_history_updated` (`{ businessId: 1, updatedAt: -1, _id: -1 }`), `doc_tenant_history_created` (`{ businessId: 1, createdAt: -1, _id: -1 }`), and partial `doc_tenant_history_doc_date` (`{ businessId: 1, documentDate: -1, _id: -1 }`, where `documentDate` is a non-empty string). Zero field renames, zero duplicate history collection, zero destructive migration.

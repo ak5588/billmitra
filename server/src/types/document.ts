@@ -10,10 +10,32 @@ import type {
 } from '../domain/documents/calculation/calculateDocument';
 import type { SupplyKind } from '../domain/documents/validation/indiaStates';
 import type { RegistrationCategory } from './business';
+import type { IssuanceControlConfig } from '../domain/documents/issuance/issuanceControl';
 
 export type DocumentType = 'invoice' | 'quotation' | 'challan';
 export type DocumentStatus = 'draft' | 'issuance_pending' | 'issued';
 export type IssuanceStage = 'intent_saved' | 'number_reserved' | 'finalized';
+export type ChallanMovementPurpose = 'job_work' | 'goods_transfer' | 'return' | 'other';
+
+export interface QuotationTypeDetails {
+  validityDate?: string;
+  referenceNumber?: string;
+  deliveryLeadTime?: string;
+}
+
+export interface ChallanTypeDetails {
+  movementPurpose?: ChallanMovementPurpose | '';
+  movementPurposeCustom?: string;
+  referenceNumber?: string;
+  dispatchDate?: string;
+  transporterName?: string;
+  vehicleNumber?: string;
+  transportReference?: string;
+  valuationStatus?: 'none' | 'partial' | 'complete';
+  valuedLineCount?: number;
+  unvaluedLineCount?: number;
+  totalDeclaredValuePaise?: number | null;
+}
 
 export interface DocumentPartySnapshot {
   name: string;
@@ -91,6 +113,9 @@ export interface DocumentLineDTO {
   igstPaise: number;
   totalTaxPaise: number;
   lineTotalPaise: number;
+  /** Challan-only optional declared valuation (null = absent, 0 = explicitly zero). */
+  declaredUnitValue?: string | null;
+  declaredLineValuePaise?: number | null;
 }
 
 export interface DocumentIssuanceStateDTO {
@@ -159,13 +184,28 @@ export type IssuanceFailurePoint =
 export interface IssuanceDependencies {
   /**
    * Independent server-only capability gate authorizing real issuance.
-   * Must remain false/undefined throughout Phase 5 even if a templateResolver exists.
+   * Must remain false/undefined in normal dev and production builds.
    * Never populated from HTTP headers, query params, request bodies, or tenant settings.
    */
   realIssuanceEnabled?: boolean;
   /**
+   * Granular server-only issuance control configuration (global master lock +
+   * independent per-type flags). Never populated from HTTP requests.
+   */
+  issuanceControl?: IssuanceControlConfig;
+  /**
+   * Trusted server-only flag set exclusively by the isolated local sandbox entrypoint.
+   * Enforces permanent TEST markings on every PDF page, TEST- filenames, and UI banner.
+   */
+  sandboxMode?: boolean;
+  /**
+   * Optional server-only sequence prefix override used exclusively by the sandbox
+   * runtime to keep test numbering clearly separated (e.g. TINV, TQT, TDC).
+   */
+  sequencePrefixOverride?: Partial<Record<DocumentType, string>>;
+  /**
    * Internal server-only template resolver seam.
-   * Unreachable via HTTP headers/query/body. Undefined in production until Phase 6.
+   * Unreachable via HTTP headers/query/body.
    */
   templateResolver?: (params: {
     businessId: string;

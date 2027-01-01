@@ -129,3 +129,47 @@
   - Synthetic dummy-data previews only for Super Admin (`businessId`/`customerId`/`documentId` rejected).
   - English document labels with tested Unicode input (`Roboto`); full Hindi/Gujarati label localization deferred.
   - **Independent real-issuance gate remains closed:** `realIssuanceEnabled: false` even with `resolveAssignedTemplateVersion` connected. GST statutory review remains pending.
+
+## Recorded approvals (29 December 2026 — Phase 7 authorization)
+- **Approved by:** Project owner (explicit Phase 7 implementation prompt).
+- **Approved dependency:** `pdfjs-dist` (`6.5.438`, client-only, local Vite worker, lazy-loaded, zero CDN) for shared responsive PDF viewing in both Super Admin template previews and Business Owner invoice draft previews. No second PDF generation engine.
+- **Confirmed boundaries:** Invoices only (`quotation`/`challan` deferred to Phase 8, full history to Phase 9, production print/download/WhatsApp/email to Phase 10, dashboards to Phase 11); explicit draft saving only; zero `localStorage`/`sessionStorage` financial persistence; **`realIssuanceEnabled: false`** strictly preserved until statutory review and explicit activation approval.
+
+## Recorded approvals (29 December 2026 — Phase 8 authorization)
+- **Approved by:** Project owner (explicit Phase 8 implementation prompt; owner accepted Phase 7).
+- **Decisions confirmed for Phase 8:**
+  - Single shared `documents` collection with immutable `type: 'invoice' | 'quotation' | 'challan'`.
+  - Quotations reuse `INR_LINE_V1` for **estimated** totals only; optional `validityDate`, `referenceNumber`, `deliveryLeadTime`; draft lifecycle only (conversion to invoice and commercial statuses deferred).
+  - Delivery challans use a separate quantity-first `CHALLAN_VAL_V1` valuation engine with optional `declaredUnitValue` (`null` distinct from explicit `'0'`), `none | partial | complete` summary, movement purpose, delivery address, and optional transport details; zero GST/discount/stock/e-way-bill logic.
+  - Independent `INV`/`QT`/`DC` financial-year sequences; zero sequence allocation during draft/preview/blocked issuance.
+  - Validated template publication and fixed admin assignment unlocked for `quotation` and `challan` (lifting Phase 6 `PREVIEW_ONLY_DOCUMENT_TYPE` block).
+  - **Non-negotiable:** `realIssuanceEnabled: false` strictly enforced server-side for GST invoices, non-GST invoices, quotations, and delivery challans.
+
+## Recorded approvals (31 December 2026 — Phase 9 authorization)
+- **Approved by:** Project owner (explicit Phase 9 implementation prompt).
+- **Decisions confirmed for Phase 9:**
+  - Single unified Document History page (`/documents/history`) backed by the existing `documents` collection (no duplicate history collection); dedicated draft lists preserved.
+  - All document types & statuses shown by default with type, status, number/customer snapshot search, explicit date-field (`updatedAt|createdAt|documentDate`), inclusive India date range, financial-year intersection, and bounded pagination (`limit <= 50`).
+  - Read-only document details & immutable on-demand historical PDF rendering (`GET /api/v2/documents/:id/historical-preview`) using captured snapshots, captured `templateVersionId` (incl. retired), and captured tenant-scoped `brandingAssetIds`.
+  - Eligible `draft` and `issued` documents can be copied into new independent validated drafts; `issuance_pending` remains strictly read-only.
+  - Quotation/challan-to-invoice conversion remains deferred.
+  - Legacy V1 read-only audit only (no migration framework/execution without eligible records, verified backups, and separate approval). Original trial PDFs untouched.
+  - **Non-negotiable:** `realIssuanceEnabled: false` strictly preserved across all document types and tax modes.
+
+- **Decisions confirmed for Phase 10 (31 December 2026):**
+  - Shared document action architecture across invoices, quotations, and delivery challans (preview, print, download, WhatsApp, email) reusing the authoritative server PDF pipeline and lazy local `PdfCanvasViewer`.
+  - Native browser A4 PDF printing of the server PDF Blob (hidden same-origin iframe with honest `Open PDF` fallback) and direct Blob download with safe standardized filenames (`Invoice-INV-26-27-00001.pdf` / `Invoice-DRAFT-YYYY-MM-DD-rN.pdf`; pending reserved numbers never exposed).
+  - Draft printing/downloading allowed with mandatory `DRAFT` watermark; external sharing of drafts requires an explicit confirmation checkbox before native share or manual composer actions activate.
+  - Free sharing only initially: Web Share Level 2 PDF file sharing (2-step **Prepare PDF → Share PDF** on HTTPS/supported browsers) with manual download-and-attach fallbacks (`wa.me` and `mailto:`) and copyable recipient/subject/message. No paid messaging APIs, no SMTP, no public document URLs, no permanent PDF storage.
+  - Conservative international phone normalization with explicit `+91` default toggle for 10-digit numbers; email validation rejecting header-injection characters.
+  - Scoped `Alt+P` (Print) and `Alt+D` (Download) shortcuts on preview/details pages only (ignored inside inputs, textareas, selects, `contentEditable`, dialogs, or busy/ineligible states).
+  - Honest status messaging only — zero fabricated sent, delivered, read, or printed tracking.
+  - **Non-negotiable:** `realIssuanceEnabled: false` strictly preserved across all document types and tax modes.
+
+- **Decisions confirmed for Phase 10.1 (1 January 2027):**
+  - Global master issuance lock (`realIssuanceEnabled`) + independent per-category controls (`gstInvoice`, `nonGstInvoice`, `quotation`, `challan`), all defaulting to `false` and failing closed.
+  - Shared 5-stage recoverable completion workflow extended across Invoice, Quotation, and Delivery Challan (dedicated `CHALLAN_VAL_V1` branch), reusing `draft → issuance_pending → issued` lifecycle and immutable historical snapshots.
+  - Keyboard contract: `F2` remains **Save Draft**; `Ctrl+Enter` opens the **DocumentCompletionDialog** (never auto-confirms).
+  - Completion success reuses `/documents/history/:id?type=<type>&completed=1` (presentation-only; checks authoritative `doc.status === 'issued'`).
+  - Isolated local sandbox (`billmitra_sandbox`, loopback `127.0.0.1:5100` / `127.0.0.1:3100`, distinct cookie `billmitra_sandbox_session`, `TINV`/`TQT`/`TDC` prefixes, unremovable red `TEST DOCUMENT — NOT FOR BUSINESS USE` banner on every PDF page, `TEST-` filenames, mocked external share handoffs).
+  - **Non-negotiable:** Normal dev & production real issuance remains strictly disabled (`503 REAL_ISSUANCE_DISABLED`) pending statutory review and explicit activation approval.

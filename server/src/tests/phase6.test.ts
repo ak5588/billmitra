@@ -788,7 +788,7 @@ describe('BillMitra V2 Phase 6 — Template API, Lifecycle, Assignment, RBAC & R
     assert.equal(assignDraft.status, 409);
     assert.equal(assignDraft.body.code, 'TEMPLATE_NOT_PUBLISHED');
 
-    // Quotation & challan templates are preview-only in Phase 6 (cannot publish or assign)
+    // Quotation templates can now be published & assigned in Phase 8 (real issuance stays blocked)
     const quoteDraft = await request(app)
       .post('/api/v2/admin/templates')
       .set('Origin', TEST_ORIGIN)
@@ -803,15 +803,15 @@ describe('BillMitra V2 Phase 6 — Template API, Lifecycle, Assignment, RBAC & R
       .set(CSRF)
       .set('Cookie', adminCookie)
       .send({ expectedRevision: 0 });
-    assert.equal(quotePub.status, 403);
-    assert.equal(quotePub.body.code, 'PREVIEW_ONLY_DOCUMENT_TYPE');
+    assert.equal(quotePub.status, 200);
+    assert.equal(quotePub.body.template.status, 'published');
 
     const assignWrongType = await request(app)
       .put(`/api/v2/admin/businesses/${businessId}/templates/invoice`)
       .set('Origin', TEST_ORIGIN)
       .set(CSRF)
       .set('Cookie', adminCookie)
-      .send({ templateId: quoteDraft.body.template.id, expectedRevision: businessRevision });
+      .send({ templateId: quotePub.body.template.id, expectedRevision: businessRevision });
     assert.equal(assignWrongType.status, 400);
     assert.equal(assignWrongType.body.code, 'TEMPLATE_TYPE_MISMATCH');
 

@@ -3,7 +3,8 @@ import {
   Link,
   Navigate,
   Route,
-  Routes,
+  createBrowserRouter,
+  createRoutesFromElements,
   useLocation,
   useNavigate,
   useParams,
@@ -119,6 +120,66 @@ const ItemDetailPage = lazy(() =>
 const ItemEditPage = lazy(() =>
   import('../../features/items/pages/ItemEditPage').then((m) => ({
     default: m.ItemEditPage,
+  }))
+);
+const InvoiceDraftListPage = lazy(() =>
+  import('../../features/invoice-drafts/pages/InvoiceDraftListPage').then((m) => ({
+    default: m.InvoiceDraftListPage,
+  }))
+);
+const InvoiceEditorPage = lazy(() =>
+  import('../../features/invoice-drafts/pages/InvoiceEditorPage').then((m) => ({
+    default: m.InvoiceEditorPage,
+  }))
+);
+const InvoicePreviewPage = lazy(() =>
+  import('../../features/invoice-drafts/pages/InvoicePreviewPage').then((m) => ({
+    default: m.InvoicePreviewPage,
+  }))
+);
+const QuotationDraftListPage = lazy(() =>
+  import('../../features/quotations/pages/QuotationDraftListPage').then((m) => ({
+    default: m.QuotationDraftListPage,
+  }))
+);
+const QuotationEditorPage = lazy(() =>
+  import('../../features/quotations/pages/QuotationEditorPage').then((m) => ({
+    default: m.QuotationEditorPage,
+  }))
+);
+const QuotationPreviewPage = lazy(() =>
+  import('../../features/quotations/pages/QuotationPreviewPage').then((m) => ({
+    default: m.QuotationPreviewPage,
+  }))
+);
+const ChallanDraftListPage = lazy(() =>
+  import('../../features/challans/pages/ChallanDraftListPage').then((m) => ({
+    default: m.ChallanDraftListPage,
+  }))
+);
+const ChallanEditorPage = lazy(() =>
+  import('../../features/challans/pages/ChallanEditorPage').then((m) => ({
+    default: m.ChallanEditorPage,
+  }))
+);
+const ChallanPreviewPage = lazy(() =>
+  import('../../features/challans/pages/ChallanPreviewPage').then((m) => ({
+    default: m.ChallanPreviewPage,
+  }))
+);
+const DocumentHistoryPage = lazy(() =>
+  import('../../features/document-history/pages/DocumentHistoryPage').then((m) => ({
+    default: m.DocumentHistoryPage,
+  }))
+);
+const DocumentDetailsPage = lazy(() =>
+  import('../../features/document-history/pages/DocumentDetailsPage').then((m) => ({
+    default: m.DocumentDetailsPage,
+  }))
+);
+const HistoricalDocumentPreviewPage = lazy(() =>
+  import('../../features/document-history/pages/HistoricalDocumentPreviewPage').then((m) => ({
+    default: m.HistoricalDocumentPreviewPage,
   }))
 );
 
@@ -259,7 +320,7 @@ const NotFoundPage: React.FC = () => {
   );
 };
 
-export const AppRouter: React.FC = () => (
+const withSuspense = (node: React.ReactNode) => (
   <Suspense
     fallback={
       <div className="min-h-screen flex items-center justify-center bg-[var(--bm-bg)]">
@@ -267,51 +328,75 @@ export const AppRouter: React.FC = () => (
       </div>
     }
   >
-    <Routes>
-      <Route path="/" element={<RootRedirect />} />
-
-      <Route element={<PublicOnly />}>
-        <Route path="/login" element={<LoginRoute />} />
-      </Route>
-
-      <Route element={<RequireAuth allowPasswordChangePage />}>
-        <Route path="/account/change-password" element={<ChangePasswordRoute />} />
-      </Route>
-
-      <Route element={<RequireAuth />}>
-        <Route element={<RequireRole role="super_admin" />}>
-          <Route path="/admin" element={<AdminLayout />}>
-            <Route index element={<Navigate to="/admin/businesses" replace />} />
-            <Route path="businesses" element={<AdminBusinessesRoute />} />
-            <Route path="businesses/new" element={<AdminCreateBusinessRoute />} />
-            <Route path="businesses/:id" element={<AdminBusinessDetailRoute />} />
-            <Route path="templates" element={<TemplateListPage />} />
-            <Route path="templates/new" element={<TemplateCreatePage />} />
-            <Route path="templates/import" element={<TemplateImportPage />} />
-            <Route path="templates/:id" element={<TemplateDetailPage />} />
-            <Route path="templates/:id/edit" element={<TemplateEditPage />} />
-            <Route path="activity" element={<ActivityLogList />} />
-          </Route>
-        </Route>
-
-        <Route element={<RequireRole role="business_owner" />}>
-          <Route element={<BusinessLayout />}>
-            <Route path="/dashboard" element={<BusinessWorkspacePage />} />
-            <Route path="/customers" element={<CustomerListPage />} />
-            <Route path="/customers/new" element={<CustomerCreatePage />} />
-            <Route path="/customers/:id" element={<CustomerDetailPage />} />
-            <Route path="/customers/:id/edit" element={<CustomerEditPage />} />
-            <Route path="/items" element={<ItemListPage />} />
-            <Route path="/items/new" element={<ItemCreatePage />} />
-            <Route path="/items/:id" element={<ItemDetailPage />} />
-            <Route path="/items/:id/edit" element={<ItemEditPage />} />
-            <Route path="/company" element={<CompanyProfilePage />} />
-            <Route path="/settings" element={<SettingsPage />} />
-          </Route>
-        </Route>
-      </Route>
-
-      <Route path="*" element={<NotFoundPage />} />
-    </Routes>
+    {node}
   </Suspense>
+);
+
+export const appRouter = createBrowserRouter(
+  createRoutesFromElements(
+    <>
+      <Route path="/" element={withSuspense(<RootRedirect />)} />
+
+      <Route element={withSuspense(<PublicOnly />)}>
+        <Route path="/login" element={withSuspense(<LoginRoute />)} />
+      </Route>
+
+      <Route element={withSuspense(<RequireAuth allowPasswordChangePage />)}>
+        <Route path="/account/change-password" element={withSuspense(<ChangePasswordRoute />)} />
+      </Route>
+
+      <Route element={withSuspense(<RequireAuth />)}>
+        <Route element={withSuspense(<RequireRole role="super_admin" />)}>
+          <Route path="/admin" element={withSuspense(<AdminLayout />)}>
+            <Route index element={<Navigate to="/admin/businesses" replace />} />
+            <Route path="businesses" element={withSuspense(<AdminBusinessesRoute />)} />
+            <Route path="businesses/new" element={withSuspense(<AdminCreateBusinessRoute />)} />
+            <Route path="businesses/:id" element={withSuspense(<AdminBusinessDetailRoute />)} />
+            <Route path="templates" element={withSuspense(<TemplateListPage />)} />
+            <Route path="templates/new" element={withSuspense(<TemplateCreatePage />)} />
+            <Route path="templates/import" element={withSuspense(<TemplateImportPage />)} />
+            <Route path="templates/:id" element={withSuspense(<TemplateDetailPage />)} />
+            <Route path="templates/:id/edit" element={withSuspense(<TemplateEditPage />)} />
+            <Route path="activity" element={withSuspense(<ActivityLogList />)} />
+          </Route>
+        </Route>
+
+        <Route element={withSuspense(<RequireRole role="business_owner" />)}>
+          <Route element={withSuspense(<BusinessLayout />)}>
+            <Route path="/dashboard" element={withSuspense(<BusinessWorkspacePage />)} />
+            <Route path="/invoices" element={withSuspense(<InvoiceDraftListPage />)} />
+            <Route path="/invoices/new" element={withSuspense(<InvoiceEditorPage />)} />
+            <Route path="/invoices/:id/edit" element={withSuspense(<InvoiceEditorPage />)} />
+            <Route path="/invoices/:id/preview" element={withSuspense(<InvoicePreviewPage />)} />
+            <Route path="/quotations" element={withSuspense(<QuotationDraftListPage />)} />
+            <Route path="/quotations/new" element={withSuspense(<QuotationEditorPage />)} />
+            <Route path="/quotations/:id/edit" element={withSuspense(<QuotationEditorPage />)} />
+            <Route path="/quotations/:id/preview" element={withSuspense(<QuotationPreviewPage />)} />
+            <Route path="/challans" element={withSuspense(<ChallanDraftListPage />)} />
+            <Route path="/challans/new" element={withSuspense(<ChallanEditorPage />)} />
+            <Route path="/challans/:id/edit" element={withSuspense(<ChallanEditorPage />)} />
+            <Route path="/challans/:id/preview" element={withSuspense(<ChallanPreviewPage />)} />
+            <Route path="/documents/history" element={withSuspense(<DocumentHistoryPage />)} />
+            <Route path="/documents/history/:id" element={withSuspense(<DocumentDetailsPage />)} />
+            <Route
+              path="/documents/history/:id/preview"
+              element={withSuspense(<HistoricalDocumentPreviewPage />)}
+            />
+            <Route path="/customers" element={withSuspense(<CustomerListPage />)} />
+            <Route path="/customers/new" element={withSuspense(<CustomerCreatePage />)} />
+            <Route path="/customers/:id" element={withSuspense(<CustomerDetailPage />)} />
+            <Route path="/customers/:id/edit" element={withSuspense(<CustomerEditPage />)} />
+            <Route path="/items" element={withSuspense(<ItemListPage />)} />
+            <Route path="/items/new" element={withSuspense(<ItemCreatePage />)} />
+            <Route path="/items/:id" element={withSuspense(<ItemDetailPage />)} />
+            <Route path="/items/:id/edit" element={withSuspense(<ItemEditPage />)} />
+            <Route path="/company" element={withSuspense(<CompanyProfilePage />)} />
+            <Route path="/settings" element={withSuspense(<SettingsPage />)} />
+          </Route>
+        </Route>
+      </Route>
+
+      <Route path="*" element={withSuspense(<NotFoundPage />)} />
+    </>
+  )
 );

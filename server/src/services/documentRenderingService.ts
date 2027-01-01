@@ -118,6 +118,13 @@ export async function renderDocumentPdf(params: {
       'UNSUPPORTED_DOCUMENT_TYPE'
     );
   }
+  if (dto.isSandboxTest && !renderer.supportsSandboxWatermark) {
+    throw new HttpError(
+      409,
+      `Renderer "${renderer.rendererKey}" does not guarantee sandbox test markings and is blocked in sandbox mode.`,
+      'SANDBOX_WATERMARK_UNSUPPORTED'
+    );
+  }
 
   assertDtoScriptsSupported(dto);
   const printableWidthPt = A4_WIDTH_PT - config.page.marginsPt.left - config.page.marginsPt.right;

@@ -283,13 +283,6 @@ export async function updateTemplateDraft(
   if (!existing) {
     throw new HttpError(404, 'Template not found.', 'NOT_FOUND');
   }
-  if (existing.documentType !== 'invoice') {
-    throw new HttpError(
-      403,
-      `Quotation and delivery challan templates are preview-only in Phase 6 and cannot be published until Phase 8 approval.`,
-      'PREVIEW_ONLY_DOCUMENT_TYPE'
-    );
-  }
   if (existing.status !== 'draft') {
     throw new HttpError(
       409,
@@ -364,13 +357,6 @@ export async function publishTemplateVersion(
   const existing = await Template.findById(id).lean();
   if (!existing) {
     throw new HttpError(404, 'Template not found.', 'NOT_FOUND');
-  }
-  if (existing.documentType !== 'invoice') {
-    throw new HttpError(
-      403,
-      `Quotation and delivery challan templates are preview-only in Phase 6 and cannot be published until Phase 8 approval.`,
-      'PREVIEW_ONLY_DOCUMENT_TYPE'
-    );
   }
   if (existing.status !== 'draft') {
     throw new HttpError(

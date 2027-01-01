@@ -183,6 +183,8 @@ const documentLineSchema = new Schema<DocumentLineDTO>(
     igstPaise: { type: Number, required: true, min: 0 },
     totalTaxPaise: { type: Number, required: true, min: 0 },
     lineTotalPaise: { type: Number, required: true, min: 0 },
+    declaredUnitValue: { type: String, default: null },
+    declaredLineValuePaise: { type: Number, default: null, min: 0 },
   },
   { _id: false }
 );
@@ -318,6 +320,22 @@ documentSchema.index(
   {
     partialFilterExpression: { status: 'issuance_pending' },
     name: 'doc_tenant_pending_recovery',
+  }
+);
+// Phase 9 unified history indexes (additive, non-destructive).
+documentSchema.index(
+  { businessId: 1, updatedAt: -1, _id: -1 },
+  { name: 'doc_tenant_history_updated' }
+);
+documentSchema.index(
+  { businessId: 1, createdAt: -1, _id: -1 },
+  { name: 'doc_tenant_history_created' }
+);
+documentSchema.index(
+  { businessId: 1, documentDate: -1, _id: -1 },
+  {
+    partialFilterExpression: { documentDate: { $type: 'string', $gt: '' } },
+    name: 'doc_tenant_history_doc_date',
   }
 );
 

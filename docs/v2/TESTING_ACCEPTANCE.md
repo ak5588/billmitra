@@ -17,7 +17,7 @@ Testing must be evidence-based. Use isolated local/test MongoDB and synthetic ac
 | T11 | DOC-01 | Server-authoritative calculation; tampered totals rejected (`400`). **Pass (`phase5.test.ts`, 28 Dec 2026).** |
 | T12 | DOC-01/02/03 | Invoice draft/calc enabled; `quotation`/`challan` blocked (`403 DOCUMENT_TYPE_NOT_ENABLED`). **Pass (`phase5.test.ts`, 28 Dec 2026).** |
 | T13 | DOC-06 | Concurrent same-draft & separate-draft issuance, idempotent replay/conflict, Indian FY (`Asia/Kolkata`) boundary, prefix conflict & lock. **Pass (`documentNumbering.test.ts` 3/3, `phase5-recovery.test.ts` 2/2, 28 Dec 2026).** |
-| T14 | DOC-06 | Revision conflict, pre-intent draft delete only, `issuance_pending` & `issued` immutable locks. **Pass (`phase5.test.ts`, `phase5-recovery.test.ts`, 28 Dec 2026).** |
+| T14 | DOC-06 | Revision conflict, pre-intent draft delete only, `issuance_pending` & `issued` immutable locks, mandatory preview `expectedRevision`, post-delete duplicate idempotent recovery. **Pass (`phase5.test.ts`, `phase5-recovery.test.ts`, `phase7.test.ts`, `phase7-reliability.test.ts`, 29 Dec 2026).** |
 | T15 | DOC-06 | Mutating customer/item/company post-issuance leaves issued snapshot unchanged. **Pass (`phase5.test.ts`, 28 Dec 2026).** |
 | T16 | DOC-07 | Save never writes generated PDF; download/email generate buffer or stream, authenticated; no server/uploads writes or persistent PDF assets; restart still renders. |
 | T17 | DOC-04/05 | Paginated mixed docs stable sort, type/date/search filters, direct deep link, back/reload; details correct for each type. |
@@ -41,3 +41,18 @@ Testing must be evidence-based. Use isolated local/test MongoDB and synthetic ac
 - Browser tests desktop and mobile before release, not only API smoke. PDF inspect actual output including pages and assets.
 - Confirm commercial host terms and backup restore; migration owner approval before any data writes. No deployment without separate approval.
 - Status definitions: Not run / Pass / Fail / Blocked. Report command/date/test env/evidence, failure reason, existing vs introduced issue. A build passing is not proof of functionality or production readiness.
+
+## Phase 10 Manual Browser QA Checklist (pending owner verification)
+- Preview/Print/Download/WhatsApp/Email visible on Invoice, Quotation, Challan previews, Document Details, and overflow menu on Document History rows/cards (hidden for `issuance_pending`).
+- Print opens native browser A4 PDF print dialog with crisp PDF content (not app shell or dark-mode chrome); fallback `Open PDF in New Tab` works if blocked.
+- Download saves safe standardized filenames (`Invoice-DRAFT-YYYY-MM-DD-rN.pdf`, `Invoice-INV-26-27-00001.pdf`, etc.).
+- WhatsApp & Email dialogs require explicit draft confirmation checkbox before external sharing; `+91` default toggle works; non-Indian `+44...` accepted; invalid phone/email rejected.
+- On HTTPS/mobile browser, 2-step **Prepare PDF → Share PDF** opens OS share sheet and handles cancel honestly; on desktop/HTTP, manual `Download PDF` + `Open WhatsApp Chat` / `Open Email Composer` + Copy buttons work cleanly.
+- `Alt+P` and `Alt+D` trigger Print/Download on preview/details pages and are ignored inside inputs/dialogs.
+- Dark/light modes and `360px`–`1440px` viewports show no clipping or horizontal overflow.
+
+## Phase 10.1 Manual Browser QA Checklist (pending owner verification)
+- Normal app (`npm run dev`, `localhost:3000`): confirm **Complete Invoice / Quotation / Challan** are visibly disabled with clear lock reason; `Save & Preview` + Print/Download/WhatsApp/Email continue working on drafts.
+- Isolated sandbox (`npm run sandbox:setup` then `npm run sandbox:dev`, `127.0.0.1:3100`): confirm persistent red **`SANDBOX — TEST MODE`** banner across all business pages.
+- Test completing: GST invoice, non-GST invoice, quotation, qty-only challan, and valued challan using **`F2`** (Save Draft) and **`Ctrl+Enter`** (opens confirmation; never auto-confirms).
+- Confirm independent `TINV`, `TQT`, `TDC` numbers, completion success view on `/documents/history/:id?completed=1`, `TEST-` filenames, red `TEST DOCUMENT — NOT FOR BUSINESS USE` banner on every PDF page, mocked WhatsApp/Email share handoffs, history filtering, issued-doc duplication, and zero impact on normal `billmitra` DB.

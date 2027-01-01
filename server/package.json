@@ -12,7 +12,9 @@
     "bootstrap:admin": "ts-node ./src/scripts/bootstrapAdmin.ts",
     "list-users": "ts-node ./src/scripts/listUsers.ts",
     "reset-password": "ts-node ./src/scripts/resetPassword.ts",
-    "seed:templates": "ts-node ./src/scripts/seedTemplates.ts"
+    "seed:templates": "ts-node ./src/scripts/seedTemplates.ts",
+    "sandbox:setup": "ts-node ./src/sandbox/sandboxSetup.ts",
+    "sandbox:dev": "ts-node ./src/sandbox/sandboxServer.ts"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",

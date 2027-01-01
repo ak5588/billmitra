@@ -256,16 +256,17 @@ describe('BillMitra V2 Phase 5 — Document APIs, Feature Gate, Snapshots, Isola
     assert.equal(patchedTaxItem.body.item.defaultGstRate, '18');
     assert.equal(patchedTaxItem.body.item.taxClassification, 'taxable');
 
-    // 4. Quotation and Challan creation disabled in Phase 5
-    for (const disabledType of ['quotation', 'challan']) {
+    // 4. Quotation and Challan draft creation are enabled in Phase 8 (issuance remains blocked)
+    for (const enabledType of ['quotation', 'challan']) {
       const r = await request(appDefault)
         .post('/api/v2/documents')
         .set('Origin', TEST_ORIGIN)
         .set(CSRF)
         .set('Cookie', ownerACookie)
-        .send({ type: disabledType, taxMode: 'non_gst', lines: [] });
-      assert.equal(r.status, 403);
-      assert.equal(r.body.code, 'DOCUMENT_TYPE_NOT_ENABLED');
+        .send({ type: enabledType, taxMode: 'non_gst', lines: [] });
+      assert.equal(r.status, 201);
+      assert.equal(r.body.document.type, enabledType);
+      assert.equal(r.body.document.documentNumber, null);
     }
 
     // 5. Draft invoice created with calculate preview matching

@@ -42,6 +42,7 @@ Customer/item lists support keyboard search, pagination, create/edit/archive; di
 | Esc | Close topmost popup/dialog (confirm unsaved content where needed) |
 | Ctrl/Cmd+S | Optional save draft shortcut inside editor only; prevent browser save only there and never issue |
 | F2 / Alt-based | Optional explicit action after collision audit; no global shortcuts without user approval |
+*(Phase 10 implemented scoped shortcuts on `DocumentActionBar`: `Alt+P` for Print and `Alt+D` for Download, ignored inside inputs/textareas/selects/`contentEditable`/dialogs, during key repeat, or while busy/ineligible.)*
 Prefer standard accessible keyboard navigation before custom shortcuts. Handle composition/IME, repeated keydown, modal stacking, typing in textareas and screen reader roles. Never intercept key events in background dialog; do not force focus out of text inputs. Visible focus ring; do not remove browser accessibility. Provide keyboard help if shortcuts added. Touch targets approximately 44 px, no hover-only actions, no accidental delete.
 
 ## UI states and performance

@@ -115,6 +115,47 @@ All endpoints require `super_admin` + valid HttpOnly session cookie + Origin/CSR
 
 - `GET /api/v2/admin/activity` supports optional `scope=platform|business`, returns `scope`, nullable `affectedBusinessId`, and resolved `affectedBusinessName` for business events.
 
+---
+
+## Phase 7 As-Built — Owner Invoice Draft & Preview Endpoints (`/api/v2/documents`)
+
+All endpoints require `business_owner` + active session cookie + verified `businessContext` + Origin/CSRF headers on mutations. Super Admin receives `403`.
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/api/v2/documents/config` | Minimal editor config (tax modes/rates, invoice defaults, India states, `capabilities`). Never exposes hidden profile fields. |
+| `GET` | `/api/v2/documents` | Bounded owner-only draft list (`page`, `limit <= 50`, `q`, `status=all\|draft\|issuance_pending`). Excludes `issued`. |
+| `POST` | `/api/v2/documents/:id/duplicate` | Clone eligible `draft` into brand-new draft (`Idempotency-Key`, copies snapshots verbatim, recalculates server-side) |
+| `GET` | `/api/v2/documents/:id/preview?expectedRevision=N` | Rate-limited on-demand PDF preview using assigned invoice template (`expectedRevision` **mandatory**; `409` on stale revision, `issuance_pending`, or `issued`; `private, no-store`, `X-BillMitra-Draft-Preview: 1`, `DRAFT — NOT ISSUED` on every page; zero persistence) |
+
+- `POST /api/v2/documents/:id/issue` remains strictly blocked (`503 REAL_ISSUANCE_DISABLED`).
+
 - Preview responses return `Content-Type: application/pdf`, `Cache-Control: private, no-store`, `X-BillMitra-Synthetic-Preview: 1`.
 - `GET /api/v2/business/context` now includes `capabilities.realIssuanceEnabled: false`.
 - Connecting `resolveAssignedTemplateVersion` in `server/src/app.ts` does **not** open issuance: `POST /api/v2/documents/:id/issue` still returns `503 REAL_ISSUANCE_DISABLED`.
+
+## Phase 8 API additions (Implemented)
+- `GET /api/v2/documents/config?type=invoice|quotation|challan` — Returns tax configuration, defaults, `capabilities.{invoiceTemplateAssigned,quotationTemplateAssigned,challanTemplateAssigned,templateAssigned,realIssuanceEnabled: false,quotationWorkflowEnabled: true,challanWorkflowEnabled: true}`, and `indiaStates`.
+- `POST /api/v2/documents/calculate` — Accepts optional `type` (default `'invoice'`). Dispatches `'quotation'` to `INR_LINE_V1` (estimated totals) and `'challan'` to `CHALLAN_VAL_V1` (returns `valuationSummary`). Rejects GST/discounts on challans (`400`) and `declaredUnitValue` on invoices/quotations (`400`).
+- `GET /api/v2/documents?type=invoice|quotation|challan&page=&limit=&q=&status=` — DB-level filter by `type` (defaults to `'invoice'`). Challan items return `grandTotalPaise: 0` with honest valuation metadata in `typeDetails`.
+- `POST /api/v2/documents` — Enables `invoice | quotation | challan` drafts; `type` is immutable after creation and included in `createRequestFingerprint` (cross-type `Idempotency-Key` reuse returns `409 IDEMPOTENCY_CONFLICT`).
+- `GET /api/v2/documents/:id?type=...`, `POST /api/v2/documents/:id/duplicate?type=...`, `DELETE /api/v2/documents/:id?expectedRevision=N&type=...`, and `GET /api/v2/documents/:id/preview?expectedRevision=N&type=...` — Optional `type` guard returns `404` on mismatch or cross-business access. Preview responses include `X-BillMitra-Document-Type` and `X-BillMitra-Draft-Preview: 1`.
+- `POST /api/v2/admin/templates/:id/publish` and `PUT /api/v2/admin/businesses/:id/templates/:type` — Validated `quotation` and `challan` template publication and assignment unlocked (Phase 6 `PREVIEW_ONLY_DOCUMENT_TYPE` block removed; cross-type assignment still returns `400 TEMPLATE_TYPE_MISMATCH`).
+- `POST /api/v2/documents/:id/issue` — Remains strictly blocked with `503 REAL_ISSUANCE_DISABLED` for GST invoices, non-GST invoices, quotations, and delivery challans.
+
+## Phase 9 API additions (Implemented)
+- `GET /api/v2/documents/history` — Unified owner-only history across `invoice|quotation|challan` and `draft|issuance_pending|issued`. Supports `type`, `status`, `q`, `dateField` (`updatedAt|createdAt|documentDate`), `from`, `to`, `financialYear` (`YY-YY`), `sort` (`newest|oldest`), `page` (`>= 1`), `limit` (`1..50`). Minimal summary projection; `Cache-Control: private, no-store`. Registered before `/:id`. Existing `GET /api/v2/documents` draft list unchanged.
+- `GET /api/v2/documents/:id/details?type=...` — Returns sanitized `{ document, actions }` policy object (`issuanceState` operational secrets & reserved number stripped).
+- `GET /api/v2/documents/:id/historical-preview?type=...` — On-demand PDF rendering strictly for `status === 'issued'` with complete snapshots; rejects draft (`409 DOCUMENT_NOT_ISSUED`), pending (`409 DOCUMENT_ISSUANCE_PENDING`), and incomplete snapshots (`409 HISTORICAL_SNAPSHOT_INCOMPLETE`). Returns `X-BillMitra-Historical-Render: 1`, `X-BillMitra-Template-Version`, `Cache-Control: private, no-store`.
+- `POST /api/v2/documents/:id/duplicate?type=...` — Extended to copy eligible `issued` documents into brand-new independent drafts (source immutable; `issuance_pending` still rejected).
+
+## Phase 10 PDF Header & Action Policy Extensions (no new endpoints)
+- `GET /api/v2/documents/:id/preview?expectedRevision=<rev>&type=<type>` and `GET /api/v2/documents/:id/historical-preview?type=<type>` now emit sanitized `Content-Disposition: inline; filename="<safe>"` and `X-BillMitra-Filename: <safe>` (never exposing pending reserved numbers or traversal/CRLF characters), both exposed via CORS `exposedHeaders` alongside `X-BillMitra-Document-Type`, `X-BillMitra-Document-Revision`, and `X-BillMitra-Template-Version`. Responses remain `Cache-Control: private, no-store` and `Content-Type: application/pdf`.
+- `deriveDocumentActions` on `/api/v2/documents/history` and `/api/v2/documents/:id/details` now includes `print`, `download`, and `share` booleans (`true` only for `issued` and unreserved `draft`; `false` for `issuance_pending` and drafts carrying `issuanceState`).
+- No public unauthenticated PDF download links, no outbound email/WhatsApp send endpoints, and `POST /api/v2/documents/:id/issue` remains disabled (`503 REAL_ISSUANCE_DISABLED`).
+
+## Phase 10.1 Issuance Control & Completion Extensions (no new routes)
+- `GET /api/v2/documents/config` now includes read-only `capabilities.documentIssuance` (`{ gstInvoice, nonGstInvoice, quotation, challan }`) and `capabilities.sandboxMode` (all `false` in normal dev & production).
+- `GET /api/v2/business/context` now includes read-only `sandboxMode: boolean` (`false` in normal dev & production).
+- `POST /api/v2/documents/:id/issue?type=<invoice|quotation|challan>` accepts optional `expectedType` (`404` on mismatch) and supports invoice, quotation, and challan (`CHALLAN_VAL_V1`) inside the isolated sandbox runtime only; normal dev/production return `503 REAL_ISSUANCE_DISABLED`.
+- Sandbox PDF responses include `X-BillMitra-Sandbox: 1` (exposed via CORS) and `TEST-` filename prefix.

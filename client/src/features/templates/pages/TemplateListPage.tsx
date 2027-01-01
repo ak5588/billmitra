@@ -206,14 +206,9 @@ export const TemplateListPage: React.FC = () => {
                           {tpl.templateKey}
                         </p>
                       </td>
-                    <td className="px-4 py-3 text-[var(--bm-text-secondary)]">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="capitalize">{tpl.documentType}</span>
-                        {tpl.documentType !== 'invoice' && (
-                          <StatusBadge label="Preview Only" tone="warning" />
-                        )}
-                      </div>
-                    </td>
+                      <td className="px-4 py-3 capitalize text-[var(--bm-text-secondary)]">
+                        {tpl.documentType}
+                      </td>
                       <td className="px-4 py-3 font-mono text-xs">v{tpl.versionNumber}</td>
                       <td className="px-4 py-3 text-xs text-[var(--bm-text-secondary)]">
                         <p className="font-medium">

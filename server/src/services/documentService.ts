@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import mongoose, { Types } from 'mongoose';
 import { Business } from '../models/Business';
 import { Customer } from '../models/Customer';
@@ -9,9 +10,26 @@ import {
   calculateDocument,
   type DocumentTaxMode,
 } from '../domain/documents/calculation/calculateDocument';
+import { calculateChallanValuation } from '../domain/documents/calculation/calculateChallan';
 import { CalculationError } from '../domain/documents/calculation/decimal';
 import { computeCanonicalFingerprint } from '../domain/documents/validation/canonicalFingerprint';
-import { isValidDomesticStateCode } from '../domain/documents/validation/indiaStates';
+import {
+  INDIA_GST_STATES,
+  isValidDomesticStateCode,
+} from '../domain/documents/validation/indiaStates';
+import {
+  resolveAssignedTemplateVersion,
+  resolveCapturedTemplateVersion,
+} from './templateAssignmentService';
+import {
+  renderDocumentPdf,
+  resolveSnapshotBrandingImages,
+} from './documentRenderingService';
+import { buildRenderDocumentDtoFromSnapshot } from '../domain/rendering/dto/renderDocumentDto';
+import {
+  resolveControlFromDeps,
+  toPublicIssuanceCapabilities,
+} from '../domain/documents/issuance/issuanceControl';
 import type {
   DocumentBrandingRefs,
   DocumentDTO,
@@ -19,10 +37,13 @@ import type {
   DocumentLineDTO,
   DocumentPartySnapshot,
   DocumentType,
+  IssuanceDependencies,
 } from '../types/document';
-import type {
-  ValidatedLineInput,
-  ValidatedPartyInput,
+import {
+  assertLineCompatibilityForType,
+  validateTypeDetails,
+  type ValidatedLineInput,
+  type ValidatedPartyInput,
 } from '../validators/documentValidator';
 
 let lastIndexedDbName: string | null = null;
@@ -511,14 +532,189 @@ async function resolveAndCalculateLines(params: {
   };
 }
 
+async function resolveAndCalculateChallanLines(params: {
+  businessId: string;
+  rawLines: ValidatedLineInput[];
+  existingLinesById?: Map<string, DocumentLineDTO>;
+}) {
+  const bId = new Types.ObjectId(params.businessId);
+  const catalogIdsToFetch = new Set<string>();
+
+  for (const line of params.rawLines) {
+    if (line.catalogItemId) {
+      const existing = params.existingLinesById?.get(line.lineId);
+      if (!existing || existing.catalogItemId !== line.catalogItemId) {
+        catalogIdsToFetch.add(line.catalogItemId);
+      }
+    }
+  }
+
+  const fetchedItems =
+    catalogIdsToFetch.size > 0
+      ? await Item.find({
+          _id: { $in: Array.from(catalogIdsToFetch).map((id) => new Types.ObjectId(id)) },
+          businessId: bId,
+        }).lean()
+      : [];
+
+  const itemMap = new Map(fetchedItems.map((it) => [it._id.toString(), it]));
+
+  for (const cid of catalogIdsToFetch) {
+    const found = itemMap.get(cid);
+    if (!found) {
+      throw new HttpError(404, 'Referenced catalog item was not found.', 'ITEM_NOT_FOUND');
+    }
+    if (!found.active) {
+      throw new HttpError(
+        409,
+        'Archived catalog items cannot be newly selected on a document.',
+        'ARCHIVED_ITEM_NOT_ALLOWED'
+      );
+    }
+  }
+
+  const meta = params.rawLines.map((line) => {
+    const existing = params.existingLinesById?.get(line.lineId);
+    const catalog = line.catalogItemId ? itemMap.get(line.catalogItemId) : undefined;
+    const reuseExisting = existing && existing.catalogItemId === (line.catalogItemId ?? null);
+
+    const itemType =
+      line.itemType ?? (catalog ? catalog.type : reuseExisting ? existing.itemType : undefined);
+    const name =
+      line.name ?? (catalog ? catalog.name : reuseExisting ? existing.name : undefined);
+
+    if (!itemType || !name) {
+      throw new HttpError(
+        400,
+        'Each challan line requires name and itemType (or a valid catalogItemId).',
+        'VALIDATION_ERROR'
+      );
+    }
+
+    const description =
+      line.description ?? (catalog ? catalog.description || '' : reuseExisting ? existing.description : '');
+    const unit =
+      line.unit ?? (catalog ? catalog.unit || '' : reuseExisting ? existing.unit : '');
+    const hsnSacCode =
+      line.hsnSacCode ?? (catalog ? catalog.hsnSacCode || '' : reuseExisting ? existing.hsnSacCode : '');
+    const declaredUnitValue =
+      line.declaredUnitValue !== undefined
+        ? line.declaredUnitValue
+        : reuseExisting
+          ? (existing.declaredUnitValue ?? null)
+          : null;
+
+    return {
+      lineId: line.lineId,
+      catalogItemId: line.catalogItemId ?? null,
+      itemType,
+      name,
+      description,
+      unit,
+      hsnSacCode,
+      quantity: line.quantity,
+      declaredUnitValue,
+    };
+  });
+
+  let valResult;
+  try {
+    valResult = calculateChallanValuation({
+      allowZeroQuantity: true,
+      lines: meta.map((m) => ({
+        lineId: m.lineId,
+        quantity: m.quantity,
+        declaredUnitValue: m.declaredUnitValue,
+      })),
+    });
+  } catch (err) {
+    mapCalculationError(err);
+  }
+
+  const lines: DocumentLineDTO[] = valResult.lines.map((v, idx) => ({
+    lineId: meta[idx].lineId,
+    catalogItemId: meta[idx].catalogItemId,
+    itemType: meta[idx].itemType,
+    name: meta[idx].name,
+    description: meta[idx].description,
+    unit: meta[idx].unit,
+    hsnSacCode: meta[idx].hsnSacCode,
+    quantity: v.quantity,
+    unitRate: '0',
+    priceIncludesGst: false,
+    enteredPriceBasis: 'non_gst',
+    taxClassification: 'non_gst',
+    gstRate: null,
+    discountType: 'none',
+    discountValue: null,
+    grossAmountPaise: 0,
+    discountAmountPaise: 0,
+    netEnteredPaise: 0,
+    taxableAmountPaise: 0,
+    nonTaxableAmountPaise: 0,
+    cgstPaise: 0,
+    sgstPaise: 0,
+    utgstPaise: 0,
+    igstPaise: 0,
+    totalTaxPaise: 0,
+    lineTotalPaise: 0,
+    declaredUnitValue: v.declaredUnitValue,
+    declaredLineValuePaise: v.declaredLineValuePaise,
+  }));
+
+  const zeroTotals = {
+    grossAmountPaise: 0,
+    discountAmountPaise: 0,
+    taxableAmountPaise: 0,
+    nonTaxableAmountPaise: 0,
+    cgstPaise: 0,
+    sgstPaise: 0,
+    utgstPaise: 0,
+    igstPaise: 0,
+    totalTaxPaise: 0,
+    roundingAdjustmentPaise: 0,
+    grandTotalPaise: 0,
+    hasMixedPriceBasis: false,
+  };
+
+  return {
+    calculationVersion: valResult.calculationVersion,
+    supplyKind: null,
+    lines,
+    totals: zeroTotals,
+    valuationSummary: valResult.summary,
+  };
+}
+
 export async function calculateDocumentPreview(
   businessId: string,
   input: {
+    type?: DocumentType;
     taxMode: DocumentTaxMode;
     placeOfSupplyCode: string;
     lines: ValidatedLineInput[];
   }
 ) {
+  const docType: DocumentType = input.type || 'invoice';
+  if (docType === 'challan') {
+    const computed = await resolveAndCalculateChallanLines({
+      businessId,
+      rawLines: input.lines,
+    });
+    return {
+      calculationVersion: computed.calculationVersion,
+      taxContext: {
+        taxMode: 'non_gst' as DocumentTaxMode,
+        supplierStateCode: '',
+        placeOfSupplyCode: '',
+        supplyKind: null,
+      },
+      lines: computed.lines,
+      totals: computed.totals,
+      valuationSummary: computed.valuationSummary,
+    };
+  }
+
   const { supplierStateCode, permittedGstRates } = await loadValidatedBusinessTaxConfig(
     businessId,
     input.taxMode,
@@ -558,6 +754,7 @@ export async function createDocumentDraft(
     customerId: string | null;
     customerSnapshot?: ValidatedPartyInput;
     lines: ValidatedLineInput[];
+    typeDetails?: Record<string, unknown>;
     terms: string;
     notes: string;
   },
@@ -565,7 +762,22 @@ export async function createDocumentDraft(
 ): Promise<{ document: DocumentDTO; replayed: boolean }> {
   await ensureDocumentIndexes();
   const bId = new Types.ObjectId(businessId);
-  const fingerprint = idempotencyKey ? computeCanonicalFingerprint(input) : undefined;
+  // Preserve pre-Phase-8 invoice fingerprint shape (no typeDetails key when empty on invoice)
+  // while always keeping `type` in the digest so cross-type replay still fails with 409.
+  const fingerprintPayload: Record<string, unknown> = {
+    type: input.type,
+    taxMode: input.taxMode,
+    placeOfSupplyCode: input.placeOfSupplyCode,
+    customerId: input.customerId,
+    ...(input.customerSnapshot !== undefined ? { customerSnapshot: input.customerSnapshot } : {}),
+    lines: input.lines,
+    terms: input.terms,
+    notes: input.notes,
+    ...(input.type !== 'invoice' || Object.keys(input.typeDetails || {}).length > 0
+      ? { typeDetails: input.typeDetails || {} }
+      : {}),
+  };
+  const fingerprint = idempotencyKey ? computeCanonicalFingerprint(fingerprintPayload) : undefined;
 
   if (idempotencyKey) {
     const existing = await DocumentModel.findOne({
@@ -576,7 +788,7 @@ export async function createDocumentDraft(
       if (existing.createRequestFingerprint !== fingerprint) {
         throw new HttpError(
           409,
-          'Idempotency-Key was already used with different draft details.',
+          'Idempotency-Key was already used with different document details or document type.',
           'IDEMPOTENCY_CONFLICT'
         );
       }
@@ -587,34 +799,61 @@ export async function createDocumentDraft(
     }
   }
 
-  const { supplierStateCode, permittedGstRates } = await loadValidatedBusinessTaxConfig(
-    businessId,
-    input.taxMode,
-    { strictForIssuance: false }
-  );
-
   const customerSnapshot = await resolvePartySnapshot(
     businessId,
     input.customerId,
     input.customerSnapshot
   );
 
-  const computed = await resolveAndCalculateLines({
-    businessId,
-    taxMode: input.taxMode,
-    supplierStateCode,
-    placeOfSupplyCode: input.placeOfSupplyCode,
-    permittedGstRates,
-    rawLines: input.lines,
-    allowZeroQuantity: true,
-  });
+  let calculationVersion: string;
+  let supplierStateCode = '';
+  let placeOfSupplyCode = '';
+  let supplyKind: 'intra_state_sgst' | 'intra_state_utgst' | 'inter_state_igst' | null = null;
+  let lines: DocumentLineDTO[];
+  let totals;
+  let typeDetails: Record<string, unknown> = { ...(input.typeDetails || {}) };
+
+  if (input.type === 'challan') {
+    const computed = await resolveAndCalculateChallanLines({
+      businessId,
+      rawLines: input.lines,
+    });
+    calculationVersion = computed.calculationVersion;
+    lines = computed.lines;
+    totals = computed.totals;
+    typeDetails = {
+      ...typeDetails,
+      ...computed.valuationSummary,
+    };
+  } else {
+    const taxCfg = await loadValidatedBusinessTaxConfig(
+      businessId,
+      input.taxMode,
+      { strictForIssuance: false }
+    );
+    supplierStateCode = taxCfg.supplierStateCode;
+    placeOfSupplyCode = input.placeOfSupplyCode;
+    const computed = await resolveAndCalculateLines({
+      businessId,
+      taxMode: input.taxMode,
+      supplierStateCode,
+      placeOfSupplyCode,
+      permittedGstRates: taxCfg.permittedGstRates,
+      rawLines: input.lines,
+      allowZeroQuantity: true,
+    });
+    calculationVersion = computed.calculationVersion;
+    supplyKind = computed.supplyKind;
+    lines = computed.lines;
+    totals = computed.totals;
+  }
 
   try {
     const created = await DocumentModel.create({
       businessId: bId,
       createdByUserId: new Types.ObjectId(userId),
       schemaVersion: 1,
-      calculationVersion: computed.calculationVersion,
+      calculationVersion,
       type: input.type,
       status: 'draft',
       revision: 0,
@@ -622,13 +861,13 @@ export async function createDocumentDraft(
       customerSnapshot,
       issuerSnapshot: null,
       taxContext: {
-        taxMode: input.taxMode,
+        taxMode: input.type === 'challan' ? 'non_gst' : input.taxMode,
         supplierStateCode,
-        placeOfSupplyCode: input.placeOfSupplyCode,
-        supplyKind: computed.supplyKind,
+        placeOfSupplyCode,
+        supplyKind,
       },
-      lines: computed.lines,
-      totals: computed.totals,
+      lines,
+      totals,
       templateVersionId: null,
       brandingAssetIds: {
         logoAssetId: null,
@@ -636,7 +875,7 @@ export async function createDocumentDraft(
         stampAssetId: null,
         paymentQrAssetId: null,
       },
-      typeDetails: {},
+      typeDetails,
       terms: input.terms,
       notes: input.notes,
       issuanceState: null,
@@ -659,7 +898,7 @@ export async function createDocumentDraft(
         if (winner.createRequestFingerprint !== fingerprint) {
           throw new HttpError(
             409,
-            'Idempotency-Key was already used with different draft details.',
+            'Idempotency-Key was already used with different document details or document type.',
             'IDEMPOTENCY_CONFLICT'
           );
         }
@@ -673,10 +912,15 @@ export async function createDocumentDraft(
   }
 }
 
-export async function getDocumentById(businessId: string, documentId: string): Promise<DocumentDTO> {
+export async function getDocumentById(
+  businessId: string,
+  documentId: string,
+  expectedType?: DocumentType
+): Promise<DocumentDTO> {
   const doc = await DocumentModel.findOne({
     _id: new Types.ObjectId(documentId),
     businessId: new Types.ObjectId(businessId),
+    ...(expectedType ? { type: expectedType } : {}),
   }).lean();
 
   if (!doc) {
@@ -696,15 +940,22 @@ export async function updateDocumentDraft(
     hasCustomerId: boolean;
     customerSnapshot?: ValidatedPartyInput;
     lines?: ValidatedLineInput[];
+    typeDetails?: Record<string, unknown>;
     terms?: string;
     notes?: string;
-  }
+  },
+  expectedType?: DocumentType
 ): Promise<DocumentDTO> {
   await ensureDocumentIndexes();
   const bId = new Types.ObjectId(businessId);
   const dId = new Types.ObjectId(documentId);
+  const baseFilter = {
+    _id: dId,
+    businessId: bId,
+    ...(expectedType ? { type: expectedType } : {}),
+  };
 
-  const existing = await DocumentModel.findOne({ _id: dId, businessId: bId }).lean();
+  const existing = await DocumentModel.findOne(baseFilter).lean();
   if (!existing) {
     throw new HttpError(404, 'Document not found.', 'NOT_FOUND');
   }
@@ -730,17 +981,45 @@ export async function updateDocumentDraft(
     );
   }
 
-  const effectiveTaxMode = patch.taxMode ?? existing.taxContext.taxMode;
-  const effectivePlaceOfSupply =
-    patch.placeOfSupplyCode !== undefined
-      ? patch.placeOfSupplyCode
-      : existing.taxContext.placeOfSupplyCode;
+  // Enforce stored immutable document type compatibility on PATCH!
+  if (patch.lines) {
+    assertLineCompatibilityForType(existing.type, patch.lines);
+  }
+  // Merge only explicitly provided typeDetails keys so omitted metadata is preserved on partial PATCH.
+  let validatedTypeDetails: Record<string, unknown> | undefined;
+  if (patch.typeDetails !== undefined) {
+    const existingRaw = (existing.typeDetails || {}) as Record<string, unknown>;
+    const existingEditable =
+      existing.type === 'challan'
+        ? {
+            movementPurpose: existingRaw.movementPurpose ?? '',
+            movementPurposeCustom: existingRaw.movementPurposeCustom ?? '',
+            referenceNumber: existingRaw.referenceNumber ?? '',
+            dispatchDate: existingRaw.dispatchDate ?? '',
+            transporterName: existingRaw.transporterName ?? '',
+            vehicleNumber: existingRaw.vehicleNumber ?? '',
+            transportReference: existingRaw.transportReference ?? '',
+          }
+        : existing.type === 'quotation'
+          ? {
+              validityDate: existingRaw.validityDate ?? '',
+              referenceNumber: existingRaw.referenceNumber ?? '',
+              deliveryLeadTime: existingRaw.deliveryLeadTime ?? '',
+            }
+          : {};
+    validatedTypeDetails = validateTypeDetails(existing.type, {
+      ...existingEditable,
+      ...patch.typeDetails,
+    });
+  }
 
-  const { supplierStateCode, permittedGstRates } = await loadValidatedBusinessTaxConfig(
-    businessId,
-    effectiveTaxMode,
-    { strictForIssuance: false }
-  );
+  if (existing.type === 'challan' && patch.taxMode && patch.taxMode !== 'non_gst') {
+    throw new HttpError(
+      400,
+      'Delivery challans do not support GST taxMode in Phase 8.',
+      'VALIDATION_ERROR'
+    );
+  }
 
   const effectiveCustomerId = patch.hasCustomerId
     ? (patch.customerId ?? null)
@@ -762,57 +1041,113 @@ export async function updateDocumentDraft(
   const existingLinesById = new Map((existing.lines || []).map((l) => [l.lineId, l]));
   const rawLinesForCalc: ValidatedLineInput[] = patch.lines
     ? patch.lines
-    : (existing.lines || []).map((l) => ({
-        lineId: l.lineId,
-        catalogItemId: l.catalogItemId,
-        itemType: l.itemType,
-        name: l.name,
-        description: l.description,
-        unit: l.unit,
-        hsnSacCode: l.hsnSacCode,
-        quantity: l.quantity,
-        unitRate: l.unitRate,
-        priceIncludesGst: l.priceIncludesGst,
-        taxClassification: l.taxClassification,
-        gstRate: l.gstRate,
-        discount: { type: l.discountType, value: l.discountValue },
-      }));
-
-  const computed = await resolveAndCalculateLines({
-    businessId,
-    taxMode: effectiveTaxMode,
-    supplierStateCode,
-    placeOfSupplyCode: effectivePlaceOfSupply,
-    permittedGstRates,
-    rawLines: rawLinesForCalc,
-    allowZeroQuantity: true,
-    existingLinesById,
-  });
+    : (existing.lines || []).map((l) =>
+        existing.type === 'challan'
+          ? {
+              lineId: l.lineId,
+              catalogItemId: l.catalogItemId,
+              itemType: l.itemType,
+              name: l.name,
+              description: l.description,
+              unit: l.unit,
+              hsnSacCode: l.hsnSacCode,
+              quantity: l.quantity,
+              declaredUnitValue: l.declaredUnitValue ?? null,
+            }
+          : {
+              lineId: l.lineId,
+              catalogItemId: l.catalogItemId,
+              itemType: l.itemType,
+              name: l.name,
+              description: l.description,
+              unit: l.unit,
+              hsnSacCode: l.hsnSacCode,
+              quantity: l.quantity,
+              unitRate: l.unitRate,
+              priceIncludesGst: l.priceIncludesGst,
+              taxClassification: l.taxClassification,
+              gstRate: l.gstRate,
+              discount: { type: l.discountType, value: l.discountValue },
+            }
+      );
 
   const setFields: Record<string, unknown> = {
-    calculationVersion: computed.calculationVersion,
     customerId: effectiveCustomerId ? new Types.ObjectId(effectiveCustomerId) : null,
     customerSnapshot,
-    taxContext: {
+  };
+
+  if (existing.type === 'challan') {
+    const computed = await resolveAndCalculateChallanLines({
+      businessId,
+      rawLines: rawLinesForCalc,
+      existingLinesById,
+    });
+    const mergedDetails: Record<string, unknown> = {
+      ...(existing.typeDetails || {}),
+      ...(validatedTypeDetails || {}),
+      ...computed.valuationSummary,
+    };
+    setFields.calculationVersion = computed.calculationVersion;
+    setFields.taxContext = {
+      taxMode: 'non_gst',
+      supplierStateCode: '',
+      placeOfSupplyCode: '',
+      supplyKind: null,
+    };
+    setFields.lines = computed.lines;
+    setFields.totals = computed.totals;
+    setFields.typeDetails = mergedDetails;
+  } else {
+    const effectiveTaxMode = patch.taxMode ?? existing.taxContext.taxMode;
+    const effectivePlaceOfSupply =
+      patch.placeOfSupplyCode !== undefined
+        ? patch.placeOfSupplyCode
+        : existing.taxContext.placeOfSupplyCode;
+
+    const { supplierStateCode, permittedGstRates } = await loadValidatedBusinessTaxConfig(
+      businessId,
+      effectiveTaxMode,
+      { strictForIssuance: false }
+    );
+
+    const computed = await resolveAndCalculateLines({
+      businessId,
+      taxMode: effectiveTaxMode,
+      supplierStateCode,
+      placeOfSupplyCode: effectivePlaceOfSupply,
+      permittedGstRates,
+      rawLines: rawLinesForCalc,
+      allowZeroQuantity: true,
+      existingLinesById,
+    });
+
+    setFields.calculationVersion = computed.calculationVersion;
+    setFields.taxContext = {
       taxMode: effectiveTaxMode,
       supplierStateCode,
       placeOfSupplyCode: effectivePlaceOfSupply,
       supplyKind: computed.supplyKind,
-    },
-    lines: computed.lines,
-    totals: computed.totals,
-  };
+    };
+    setFields.lines = computed.lines;
+    setFields.totals = computed.totals;
+    if (validatedTypeDetails !== undefined) {
+      setFields.typeDetails = {
+        ...(existing.typeDetails || {}),
+        ...validatedTypeDetails,
+      };
+    }
+  }
   if (patch.terms !== undefined) setFields.terms = patch.terms;
   if (patch.notes !== undefined) setFields.notes = patch.notes;
 
   const updated = await DocumentModel.findOneAndUpdate(
-    { _id: dId, businessId: bId, status: 'draft', revision: patch.expectedRevision },
+    { ...baseFilter, status: 'draft', revision: patch.expectedRevision },
     { $set: setFields, $inc: { revision: 1 } },
     { new: true, runValidators: true }
   ).lean();
 
   if (!updated) {
-    const latest = await DocumentModel.findOne({ _id: dId, businessId: bId })
+    const latest = await DocumentModel.findOne(baseFilter)
       .select('status revision')
       .lean();
     if (!latest) throw new HttpError(404, 'Document not found.', 'NOT_FOUND');
@@ -839,21 +1174,27 @@ export async function updateDocumentDraft(
 export async function deleteDocumentDraft(
   businessId: string,
   documentId: string,
-  expectedRevision: number
+  expectedRevision: number,
+  expectedType?: DocumentType
 ): Promise<void> {
   const bId = new Types.ObjectId(businessId);
   const dId = new Types.ObjectId(documentId);
 
-  const deleted = await DocumentModel.findOneAndDelete({
+  const filter = {
     _id: dId,
     businessId: bId,
+    ...(expectedType ? { type: expectedType } : {}),
+  };
+
+  const deleted = await DocumentModel.findOneAndDelete({
+    ...filter,
     status: 'draft',
     revision: expectedRevision,
     issuanceState: null,
   }).lean();
 
   if (!deleted) {
-    const latest = await DocumentModel.findOne({ _id: dId, businessId: bId })
+    const latest = await DocumentModel.findOne(filter)
       .select('status revision issuanceState')
       .lean();
     if (!latest) {
@@ -879,6 +1220,382 @@ export async function deleteDocumentDraft(
       'REVISION_CONFLICT'
     );
   }
+}
+
+/**
+ * Returns minimal invoice-editor configuration for the authenticated business owner.
+ * Never exposes hidden company address, bank details, or private branding assets when
+ * showCompanyProfile is false.
+ */
+export async function getInvoiceEditorConfig(
+  businessId: string,
+  docType: DocumentType = 'invoice',
+  issuanceDeps?: IssuanceDependencies
+) {
+  const business = await Business.findById(businessId)
+    .select('status company.tax documentDefaults assignedTemplates')
+    .lean();
+  if (!business || business.status !== 'active') {
+    throw new HttpError(403, 'Business account is not active.', 'BUSINESS_NOT_ACTIVE');
+  }
+
+  const tax = business.company?.tax || {};
+  const permittedTaxModes = Array.isArray(tax.permittedTaxModes) && tax.permittedTaxModes.length > 0
+    ? tax.permittedTaxModes
+    : [tax.defaultTaxMode || 'non_gst'];
+  const permittedGstRates = Array.isArray(tax.permittedGstRates) ? tax.permittedGstRates : [];
+
+  const defaultsByType = {
+    invoice: {
+      terms: business.documentDefaults?.invoiceTerms || '',
+      notes: business.documentDefaults?.invoiceNotes || '',
+    },
+    quotation: {
+      terms: business.documentDefaults?.quotationTerms || '',
+      notes: business.documentDefaults?.quotationNotes || '',
+    },
+    challan: {
+      terms: business.documentDefaults?.challanTerms || '',
+      notes: business.documentDefaults?.challanNotes || '',
+    },
+  };
+
+  const issuanceCaps = toPublicIssuanceCapabilities(resolveControlFromDeps(issuanceDeps));
+  return {
+    documentType: docType,
+    taxConfig: {
+      defaultTaxMode: (tax.defaultTaxMode || 'non_gst') as DocumentTaxMode,
+      registrationCategory: tax.registrationCategory ?? null,
+      registrationStateCode: (tax.registrationStateCode || '').trim(),
+      permittedTaxModes,
+      permittedGstRates,
+    },
+    invoiceDefaults: defaultsByType.invoice,
+    defaults: defaultsByType[docType],
+    capabilities: {
+      invoiceTemplateAssigned: Boolean(business.assignedTemplates?.invoice),
+      quotationTemplateAssigned: Boolean(business.assignedTemplates?.quotation),
+      challanTemplateAssigned: Boolean(business.assignedTemplates?.challan),
+      templateAssigned: Boolean(business.assignedTemplates?.[docType]),
+      realIssuanceEnabled: issuanceCaps.realIssuanceEnabled,
+      documentIssuance: issuanceCaps.documentIssuance,
+      sandboxMode: issuanceCaps.sandboxMode,
+      quotationWorkflowEnabled: true,
+      challanWorkflowEnabled: true,
+    },
+    indiaStates: INDIA_GST_STATES,
+  };
+}
+
+/**
+ * Bounded owner-only listing of drafts filtered strictly at DB level by businessId & type.
+ * Defaults to type = 'invoice' for full backward compatibility.
+ */
+export async function listInvoiceDrafts(
+  businessId: string,
+  params: {
+    type?: DocumentType;
+    page: number;
+    limit: number;
+    q?: string;
+    status?: 'all' | 'draft' | 'issuance_pending';
+  }
+) {
+  await ensureDocumentIndexes();
+  const docType: DocumentType = params.type || 'invoice';
+  const bId = new Types.ObjectId(businessId);
+  const filter: Record<string, unknown> = {
+    businessId: bId,
+    type: docType,
+    status:
+      params.status === 'draft' || params.status === 'issuance_pending'
+        ? params.status
+        : { $in: ['draft', 'issuance_pending'] },
+  };
+
+  if (params.q && params.q.trim()) {
+    const escaped = params.q.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    filter.$or = [
+      { 'customerSnapshot.name': { $regex: escaped, $options: 'i' } },
+      { 'customerSnapshot.phone': { $regex: escaped, $options: 'i' } },
+      { 'customerSnapshot.gstin': { $regex: `^${escaped.toUpperCase()}` } },
+    ];
+  }
+
+  const skip = (params.page - 1) * params.limit;
+  const [rows, total] = await Promise.all([
+    DocumentModel.find(filter)
+      .select(
+        'type status revision taxContext totals.grandTotalPaise customerSnapshot.name customerSnapshot.phone customerSnapshot.gstin lines typeDetails createdAt updatedAt issuanceState.stage issuanceState.acceptedDate'
+      )
+      .sort({ updatedAt: -1, _id: -1 })
+      .skip(skip)
+      .limit(params.limit)
+      .lean(),
+    DocumentModel.countDocuments(filter),
+  ]);
+
+  return {
+    type: docType,
+    items: rows.map((row) => ({
+      id: row._id.toString(),
+      type: row.type,
+      status: row.status as 'draft' | 'issuance_pending',
+      revision: row.revision,
+      taxMode: row.taxContext?.taxMode || 'non_gst',
+      customerName: row.customerSnapshot?.name || '',
+      customerPhone: row.customerSnapshot?.phone || '',
+      customerGstin: row.customerSnapshot?.gstin || '',
+      lineCount: Array.isArray(row.lines) ? row.lines.length : 0,
+      grandTotalPaise: row.type === 'challan' ? 0 : (row.totals?.grandTotalPaise ?? 0),
+      typeDetails: row.typeDetails || {},
+      issuanceStage: row.issuanceState?.stage || null,
+      createdAt: row.createdAt ? new Date(row.createdAt).toISOString() : '',
+      updatedAt: row.updatedAt ? new Date(row.updatedAt).toISOString() : '',
+    })),
+    pagination: {
+      page: params.page,
+      limit: params.limit,
+      total,
+      totalPages: Math.max(1, Math.ceil(total / params.limit)),
+    },
+  };
+}
+
+/**
+ * Duplicates an eligible draft preserving its exact document type, recipient snapshot,
+ * line snapshots, challan declared valuation, and type-specific metadata verbatim.
+ */
+export async function duplicateInvoiceDraft(
+  businessId: string,
+  userId: string,
+  sourceDocumentId: string,
+  idempotencyKey?: string,
+  expectedType?: DocumentType
+): Promise<{ document: DocumentDTO; replayed: boolean }> {
+  await ensureDocumentIndexes();
+  const bId = new Types.ObjectId(businessId);
+  const sId = new Types.ObjectId(sourceDocumentId);
+
+  const source = await DocumentModel.findOne({
+    _id: sId,
+    businessId: bId,
+    ...(expectedType ? { type: expectedType } : {}),
+  }).lean();
+  if (!source) {
+    if (idempotencyKey) {
+      const existingDup = await DocumentModel.findOne({
+        businessId: bId,
+        createIdempotencyKey: idempotencyKey,
+        ...(expectedType ? { type: expectedType } : {}),
+      }).lean();
+      if (existingDup) {
+        return {
+          document: toDocumentDTO(existingDup as IDocument & { _id: Types.ObjectId }),
+          replayed: true,
+        };
+      }
+    }
+    throw new HttpError(404, 'Draft not found.', 'NOT_FOUND');
+  }
+  if (source.status === 'issuance_pending' || (source.status === 'draft' && source.issuanceState)) {
+    throw new HttpError(
+      409,
+      'Issuance-pending documents cannot be duplicated while issuance is in progress.',
+      'DOCUMENT_ISSUANCE_PENDING'
+    );
+  }
+  if (source.status !== 'draft' && source.status !== 'issued') {
+    throw new HttpError(
+      409,
+      'Only editable drafts and eligible issued documents can be duplicated.',
+      'DUPLICATION_NOT_ALLOWED'
+    );
+  }
+
+  const copiedLines: ValidatedLineInput[] = (source.lines || []).map((l) => {
+    if (source.type !== 'challan' && (l.unitRate === undefined || l.unitRate === null || l.unitRate === '')) {
+      throw new HttpError(
+        409,
+        'Source document is missing original line unit rate inputs required for safe duplication.',
+        'DUPLICATION_SOURCE_INCOMPLETE'
+      );
+    }
+    return {
+      lineId: `dup-${crypto
+        .createHash('sha256')
+        .update(`${sourceDocumentId}:${l.lineId}`)
+        .digest('hex')
+        .slice(0, 28)}`,
+      catalogItemId: null,
+      itemType: l.itemType,
+      name: l.name,
+      description: l.description,
+      unit: l.unit,
+      hsnSacCode: l.hsnSacCode,
+      quantity: l.quantity,
+      ...(source.type === 'challan'
+        ? { declaredUnitValue: l.declaredUnitValue ?? null }
+        : {
+            unitRate: l.unitRate,
+            priceIncludesGst: l.priceIncludesGst,
+            taxClassification: l.taxClassification,
+            gstRate: l.gstRate,
+            discount: {
+              type: l.discountType,
+              value: l.discountValue,
+            },
+          }),
+    };
+  });
+
+  const partySnap = source.customerSnapshot || emptyPartySnapshot();
+
+  // Strip server-computed challan valuation summary before passing through validator.
+  const srcDetails = (source.typeDetails || {}) as Record<string, unknown>;
+  const cleanTypeDetails =
+    source.type === 'challan'
+      ? {
+          movementPurpose: srcDetails.movementPurpose || '',
+          movementPurposeCustom: srcDetails.movementPurposeCustom || '',
+          referenceNumber: srcDetails.referenceNumber || '',
+          dispatchDate: srcDetails.dispatchDate || '',
+          transporterName: srcDetails.transporterName || '',
+          vehicleNumber: srcDetails.vehicleNumber || '',
+          transportReference: srcDetails.transportReference || '',
+        }
+      : source.type === 'quotation'
+        ? {
+            validityDate: srcDetails.validityDate || '',
+            referenceNumber: srcDetails.referenceNumber || '',
+            deliveryLeadTime: srcDetails.deliveryLeadTime || '',
+          }
+        : {};
+
+  return createDocumentDraft(
+    businessId,
+    userId,
+    {
+      type: source.type,
+      taxMode: source.taxContext.taxMode,
+      placeOfSupplyCode: source.taxContext.placeOfSupplyCode || '',
+      customerId: null,
+      customerSnapshot: {
+        name: partySnap.name,
+        contactPerson: partySnap.contactPerson,
+        phone: partySnap.phone,
+        whatsapp: partySnap.whatsapp,
+        email: partySnap.email,
+        gstin: partySnap.gstin,
+        pan: partySnap.pan,
+        billingAddress: { ...partySnap.billingAddress },
+        shippingAddress: { ...partySnap.shippingAddress },
+      },
+      lines: copiedLines,
+      typeDetails: cleanTypeDetails,
+      terms: source.terms || '',
+      notes: source.notes || '',
+    },
+    idempotencyKey
+  );
+}
+
+/**
+ * Generates an on-demand PDF preview for an exact persisted draft revision (invoice, quotation, or challan).
+ * Uses the business's assigned template for the stored document type.
+ * Marks every page clearly as "DRAFT — NOT ISSUED". Zero persistence, zero numbering mutations.
+ */
+export async function renderInvoiceDraftPreviewPdf(params: {
+  businessId: string;
+  documentId: string;
+  expectedRevision?: number;
+  expectedType?: DocumentType;
+  sandboxMode?: boolean;
+}): Promise<{ buffer: Buffer; pageCount: number; byteLength: number; revision: number; type: DocumentType }> {
+  const bId = new Types.ObjectId(params.businessId);
+  const dId = new Types.ObjectId(params.documentId);
+
+  const doc = await DocumentModel.findOne({
+    _id: dId,
+    businessId: bId,
+    ...(params.expectedType ? { type: params.expectedType } : {}),
+  }).lean();
+  if (!doc) {
+    throw new HttpError(404, 'Draft not found.', 'NOT_FOUND');
+  }
+  if (doc.status === 'issued') {
+    throw new HttpError(
+      409,
+      'Draft preview is available only for unissued drafts. Use the Historical PDF view for issued documents.',
+      'DOCUMENT_ALREADY_ISSUED'
+    );
+  }
+  if (doc.status === 'issuance_pending') {
+    throw new HttpError(
+      409,
+      'Draft preview is unavailable while an issuance operation is pending recovery.',
+      'DOCUMENT_ISSUANCE_PENDING'
+    );
+  }
+  if (params.expectedRevision !== undefined && doc.revision !== params.expectedRevision) {
+    throw new HttpError(
+      409,
+      `Draft revision mismatch (expected ${params.expectedRevision}, current ${doc.revision}). Reload before previewing.`,
+      'REVISION_CONFLICT'
+    );
+  }
+
+  const business = await Business.findById(bId).lean();
+  if (!business || business.status !== 'active') {
+    throw new HttpError(403, 'Business account is not active.', 'BUSINESS_NOT_ACTIVE');
+  }
+
+  const assignment = await resolveAssignedTemplateVersion({
+    businessId: params.businessId,
+    documentType: doc.type,
+  });
+  if (!assignment) {
+    throw new HttpError(
+      409,
+      `No published ${doc.type} template is assigned to this business yet. Ask your administrator to assign one.`,
+      'TEMPLATE_NOT_ASSIGNED'
+    );
+  }
+
+  const template = await resolveCapturedTemplateVersion(assignment.templateVersionId);
+  const { issuerSnapshot, brandingAssetIds } = buildIssuerSnapshot(business);
+  const branding = await resolveSnapshotBrandingImages(params.businessId, brandingAssetIds);
+
+  const docDto = toDocumentDTO(doc as IDocument & { _id: Types.ObjectId });
+  const renderDto = buildRenderDocumentDtoFromSnapshot({
+    document: {
+      ...docDto,
+      documentNumber: 'DRAFT — NOT ASSIGNED',
+      issuerSnapshot,
+      brandingAssetIds,
+    },
+    branding,
+    templateIdentity: {
+      templateKey: template.templateKey,
+      versionNumber: template.versionNumber,
+      rendererKey: template.rendererKey,
+      rendererVersion: template.rendererVersion,
+    },
+  });
+
+  renderDto.isDraftPreview = true;
+  renderDto.draftBannerText = 'DRAFT — NOT ISSUED';
+  if (params.sandboxMode) {
+    renderDto.isSandboxTest = true;
+    renderDto.sandboxBannerText = 'TEST DOCUMENT — NOT FOR BUSINESS USE';
+  }
+
+  const rendered = await renderDocumentPdf({ dto: renderDto, config: template.config });
+  return {
+    ...rendered,
+    revision: doc.revision,
+    type: doc.type,
+  };
 }
 
 export { buildIssuerSnapshot as _buildIssuerSnapshot };

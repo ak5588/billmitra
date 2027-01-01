@@ -64,14 +64,6 @@ export async function assignTemplateToBusiness(
     };
   }
 
-  if (documentType !== 'invoice') {
-    throw new HttpError(
-      403,
-      `Quotation and delivery challan templates are preview-only in Phase 6 and cannot be assigned until Phase 8 approval.`,
-      'PREVIEW_ONLY_DOCUMENT_TYPE'
-    );
-  }
-
   if (!Types.ObjectId.isValid(input.templateId)) {
     throw new HttpError(400, 'Invalid templateId.', 'INVALID_ID');
   }

@@ -7,6 +7,11 @@ import {
   calculateDocument,
   CalculationError,
 } from '../domain/documents/calculation';
+import { calculateChallanValuation } from '../domain/documents/calculation/calculateChallan';
+import {
+  evaluateIssuanceEligibility,
+  resolveControlFromDeps,
+} from '../domain/documents/issuance/issuanceControl';
 import {
   formatDocumentNumber,
   getIndiaBusinessDate,
@@ -47,16 +52,18 @@ export async function issueDocument(params: {
   documentId: string;
   idempotencyKey: string;
   expectedRevision?: number;
+  expectedType?: IDocument['type'];
   deps?: IssuanceDependencies;
 }): Promise<IssueDocumentResult> {
-  const { businessId, documentId, idempotencyKey, expectedRevision, deps } = params;
+  const { businessId, documentId, idempotencyKey, expectedRevision, expectedType, deps } = params;
 
-  // Independent capability gate: connecting a templateResolver in Phase 6 does NOT
-  // by itself authorize production invoice issuance.
-  if (deps?.realIssuanceEnabled !== true) {
+  const effectiveControl = resolveControlFromDeps(deps);
+
+  // Global master lock check runs FIRST before any DB write or sequence allocation.
+  if (!effectiveControl.realIssuanceEnabled) {
     throw new HttpError(
       503,
-      'Real invoice issuance is disabled. Document engine, template assignment, invoice workflow, statutory review, and explicit issuance authorization are required.',
+      'Real document issuance is disabled. Document engine, template assignment, workflow verification, statutory review, and explicit issuance authorization are required.',
       'REAL_ISSUANCE_DISABLED'
     );
   }
@@ -74,6 +81,7 @@ export async function issueDocument(params: {
   const dId = new Types.ObjectId(documentId);
   const clockNow = () => (deps.clock ? deps.clock.now() : new Date());
 
+  // Preserve existing invoice fingerprint verbatim for backward compatibility.
   const requestFingerprint = computeCanonicalFingerprint({
     operation: 'issue_document',
     businessId,
@@ -96,18 +104,24 @@ export async function issueDocument(params: {
     );
   }
 
-  // Load current durable document state.
-  let doc = await DocumentModel.findOne({ _id: dId, businessId: bId }).lean();
+  // Load current durable document state (scoped by businessId and optional expectedType).
+  let doc = await DocumentModel.findOne({
+    _id: dId,
+    businessId: bId,
+    ...(expectedType ? { type: expectedType } : {}),
+  }).lean();
   if (!doc) {
     throw new HttpError(404, 'Document not found.', 'NOT_FOUND');
   }
 
-  if (doc.type !== 'invoice') {
-    throw new HttpError(
-      403,
-      `Issuance for document type "${doc.type}" is not enabled in Phase 5.`,
-      'DOCUMENT_TYPE_NOT_ENABLED'
-    );
+  // Type- and tax-mode-specific issuance gate evaluated against TRUSTED persisted data.
+  const eligibility = evaluateIssuanceEligibility(
+    effectiveControl,
+    doc.type,
+    doc.taxContext.taxMode
+  );
+  if (!eligibility.allowed) {
+    throw new HttpError(eligibility.status, eligibility.message, eligibility.code);
   }
 
   // Already issued: allow idempotent replay ONLY for the matching key + fingerprint.
@@ -167,10 +181,12 @@ export async function issueDocument(params: {
       );
     }
 
+    const isChallan = doc.type === 'challan';
+    const isInvoice = doc.type === 'invoice';
     const { business, supplierStateCode, permittedGstRates } = await loadValidatedBusinessTaxConfig(
       businessId,
-      doc.taxContext.taxMode,
-      { strictForIssuance: true }
+      isChallan ? 'non_gst' : doc.taxContext.taxMode,
+      { strictForIssuance: isInvoice || (!isChallan && doc.taxContext.taxMode === 'gst') }
     );
 
     const templateResolution = await deps.templateResolver({
@@ -180,46 +196,161 @@ export async function issueDocument(params: {
     if (!templateResolution?.templateVersionId) {
       throw new HttpError(
         409,
-        'No approved published template is assigned for this document type.',
+        `No approved published ${doc.type} template is assigned for this business.`,
         'TEMPLATE_NOT_ASSIGNED'
       );
     }
 
-    // Recompute authoritative final totals (forbids zero quantities at issuance).
-    let finalCalc;
-    try {
-      finalCalc = calculateDocument({
-        taxMode: doc.taxContext.taxMode,
-        supplierStateCode,
-        placeOfSupplyCode: doc.taxContext.placeOfSupplyCode,
-        permittedGstRates,
-        allowZeroQuantity: false,
-        lines: doc.lines.map((l) => ({
-          lineId: l.lineId,
-          quantity: l.quantity,
-          unitRate: l.unitRate,
-          discount: { type: l.discountType, value: l.discountValue },
-          taxClassification: l.taxClassification,
-          priceIncludesGst: l.priceIncludesGst,
-          gstRate: l.gstRate,
-        })),
-      });
-    } catch (err) {
-      if (err instanceof CalculationError) {
+    // Type-specific final authoritative calculation (forbids zero quantities at issuance).
+    let calculationVersion: string;
+    let supplyKind = doc.taxContext.supplyKind;
+    let finalTaxMode = doc.taxContext.taxMode;
+    let finalPlaceOfSupply = doc.taxContext.placeOfSupplyCode;
+    let frozenLines;
+    let finalTotals;
+    let finalTypeDetails: Record<string, unknown> = { ...(doc.typeDetails || {}) };
+
+    if (isChallan) {
+      // Dedicated CHALLAN_VAL_V1 finalization branch — never runs invoice GST or discount logic.
+      const td = (doc.typeDetails || {}) as Record<string, unknown>;
+      const rawPurpose = typeof td.movementPurpose === 'string' ? td.movementPurpose.trim() : '';
+      const validPurposes = new Set(['job_work', 'goods_transfer', 'return', 'other']);
+      if (!validPurposes.has(rawPurpose)) {
         throw new HttpError(
           400,
-          err.message,
-          err.code,
-          err.field ? { [err.field]: err.message } : undefined
+          'Select a valid movement purpose before completing this delivery challan.',
+          'VALIDATION_ERROR',
+          { 'typeDetails.movementPurpose': 'Movement purpose is required.' }
         );
       }
-      throw err;
+      if (rawPurpose === 'other' && !String(td.movementPurposeCustom || '').trim()) {
+        throw new HttpError(
+          400,
+          'Specify the custom movement purpose when "Other" is selected.',
+          'VALIDATION_ERROR',
+          { 'typeDetails.movementPurposeCustom': 'Custom movement purpose is required.' }
+        );
+      }
+
+      let challanCalc;
+      try {
+        challanCalc = calculateChallanValuation({
+          allowZeroQuantity: false,
+          lines: doc.lines.map((l) => ({
+            lineId: l.lineId,
+            quantity: l.quantity,
+            declaredUnitValue: l.declaredUnitValue ?? null,
+          })),
+        });
+      } catch (err) {
+        if (err instanceof CalculationError) {
+          throw new HttpError(
+            400,
+            err.message,
+            err.code,
+            err.field ? { [err.field]: err.message } : undefined
+          );
+        }
+        throw err;
+      }
+
+      calculationVersion = challanCalc.calculationVersion;
+      finalTaxMode = 'non_gst';
+      finalPlaceOfSupply = '';
+      supplyKind = null;
+      frozenLines = doc.lines.map((line, i) => ({
+        ...line,
+        quantity: challanCalc.lines[i].quantity,
+        unitRate: '0',
+        priceIncludesGst: false,
+        enteredPriceBasis: 'non_gst' as const,
+        taxClassification: 'non_gst' as const,
+        gstRate: null,
+        discountType: 'none' as const,
+        discountValue: null,
+        grossAmountPaise: 0,
+        discountAmountPaise: 0,
+        netEnteredPaise: 0,
+        taxableAmountPaise: 0,
+        nonTaxableAmountPaise: 0,
+        cgstPaise: 0,
+        sgstPaise: 0,
+        utgstPaise: 0,
+        igstPaise: 0,
+        totalTaxPaise: 0,
+        lineTotalPaise: 0,
+        declaredUnitValue: challanCalc.lines[i].declaredUnitValue,
+        declaredLineValuePaise: challanCalc.lines[i].declaredLineValuePaise,
+      }));
+      finalTotals = {
+        grossAmountPaise: 0,
+        discountAmountPaise: 0,
+        taxableAmountPaise: 0,
+        nonTaxableAmountPaise: 0,
+        cgstPaise: 0,
+        sgstPaise: 0,
+        utgstPaise: 0,
+        igstPaise: 0,
+        totalTaxPaise: 0,
+        roundingAdjustmentPaise: 0,
+        grandTotalPaise: 0,
+        hasMixedPriceBasis: false,
+      };
+      finalTypeDetails = {
+        ...finalTypeDetails,
+        valuationStatus: challanCalc.summary.valuationStatus,
+        valuedLineCount: challanCalc.summary.valuedLineCount,
+        unvaluedLineCount: challanCalc.summary.unvaluedLineCount,
+        totalDeclaredValuePaise: challanCalc.summary.totalDeclaredValuePaise,
+      };
+    } else {
+      let finalCalc;
+      try {
+        finalCalc = calculateDocument({
+          taxMode: doc.taxContext.taxMode,
+          supplierStateCode,
+          placeOfSupplyCode: doc.taxContext.placeOfSupplyCode,
+          permittedGstRates,
+          allowZeroQuantity: false,
+          lines: doc.lines.map((l) => ({
+            lineId: l.lineId,
+            quantity: l.quantity,
+            unitRate: l.unitRate,
+            discount: { type: l.discountType, value: l.discountValue },
+            taxClassification: l.taxClassification,
+            priceIncludesGst: l.priceIncludesGst,
+            gstRate: l.gstRate,
+          })),
+        });
+      } catch (err) {
+        if (err instanceof CalculationError) {
+          throw new HttpError(
+            400,
+            err.message,
+            err.code,
+            err.field ? { [err.field]: err.message } : undefined
+          );
+        }
+        throw err;
+      }
+      calculationVersion = finalCalc.calculationVersion;
+      supplyKind = finalCalc.supplyKind;
+      frozenLines = doc.lines.map((line, i) => ({
+        ...line,
+        ...finalCalc.lines[i],
+      }));
+      finalTotals = finalCalc.totals;
     }
 
     const acceptedAt = clockNow();
     const acceptedDate = getIndiaBusinessDate(acceptedAt);
     const fy = getIndianFinancialYear(acceptedDate);
-    const sequence = await ensureSequenceDocumentExists(businessId, doc.type, fy.code);
+    const sequence = await ensureSequenceDocumentExists(
+      businessId,
+      doc.type,
+      fy.code,
+      deps.sequencePrefixOverride?.[doc.type]
+    );
 
     if (sequence.lastAllocated >= MAX_SEQUENCE_NUMBER && !sequence.pendingReservation) {
       throw new HttpError(
@@ -233,11 +364,6 @@ export async function issueDocument(params: {
     const intentId = crypto.randomUUID();
     const sequenceKey = `${doc.type}:${fy.code}:default`;
 
-    const frozenLines = doc.lines.map((line, i) => ({
-      ...line,
-      ...finalCalc.lines[i],
-    }));
-
     await deps.onStage?.('before_intent', { documentId, intentId });
 
     // Stage B — Atomic conditional transition draft -> issuance_pending
@@ -248,20 +374,21 @@ export async function issueDocument(params: {
         {
           $set: {
             status: 'issuance_pending',
-            calculationVersion: finalCalc.calculationVersion,
+            calculationVersion,
             documentDate: acceptedDate,
             financialYear: fy.code,
             issuerSnapshot,
             brandingAssetIds,
             templateVersionId: templateResolution.templateVersionId,
             taxContext: {
-              taxMode: doc.taxContext.taxMode,
-              supplierStateCode,
-              placeOfSupplyCode: doc.taxContext.placeOfSupplyCode,
-              supplyKind: finalCalc.supplyKind,
+              taxMode: finalTaxMode,
+              supplierStateCode: isChallan ? '' : supplierStateCode,
+              placeOfSupplyCode: finalPlaceOfSupply,
+              supplyKind,
             },
             lines: frozenLines,
-            totals: finalCalc.totals,
+            totals: finalTotals,
+            typeDetails: finalTypeDetails,
             issueIdempotencyKey: idempotencyKey,
             issueRequestFingerprint: requestFingerprint,
             issuanceState: {
@@ -370,7 +497,12 @@ export async function issueDocument(params: {
   //   3) Confirm document is still issuance_pending for exact intentId.
   //   4) Reserve atomically ONLY against the exact observed sequenceVersion & null pendingReservation.
   //   5) On CAS failure, reload durable state; never pair an older doc read with a refreshed seq version.
-  const seq = await ensureSequenceDocumentExists(businessId, doc.type, fyCode);
+  const seq = await ensureSequenceDocumentExists(
+    businessId,
+    doc.type,
+    fyCode,
+    deps.sequencePrefixOverride?.[doc.type]
+  );
   const observedSeqVersion = seq.sequenceVersion;
 
   await deps.onStage?.('after_seq_read', { documentId, intentId });

@@ -1,6 +1,6 @@
 # BillMitra V2 — Template System Design
 
-**Status:** Implemented (Phase 6 — awaiting owner manual browser acceptance)
+**Status:** Implemented (Phase 6; Phase 8 unlocked validated `quotation` & `challan` publication and assignment)
 **Related:** [RENDERER_BENCHMARK.md](RENDERER_BENCHMARK.md), [TEMPLATE_JSON_SCHEMA.md](TEMPLATE_JSON_SCHEMA.md), [TEMPLATE_IMPORT_GUIDE.md](TEMPLATE_IMPORT_GUIDE.md), [CUSTOM_RENDERER_DEVELOPMENT_GUIDE.md](CUSTOM_RENDERER_DEVELOPMENT_GUIDE.md)
 
 ---
@@ -59,7 +59,7 @@ Super Admin creates / imports template draft
 ## 3. Lifecycle & Immutability Rules
 
 - **Draft (`draft`):** Editable via `PATCH /api/v2/admin/templates/:id` with `expectedRevision`. **Cannot** be assigned to a business.
-- **Published (`published`):** Invoice templates only in Phase 6 (`quotation` and `challan` return `403 PREVIEW_ONLY_DOCUMENT_TYPE` until Phase 8). Created via `POST /api/v2/admin/templates/:id/publish`, which re-validates effective required sections/columns/layout/scripts and runs a **synthetic PDF preflight** (both `gst_exclusive` and `non_gst`). Locked **immutable** thereafter (`PATCH` returns `409 TEMPLATE_IMMUTABLE`). Can be assigned to businesses.
+- **Published (`published`):** Validated `invoice`, `quotation`, and `challan` templates may be published and assigned as of Phase 8 (all required-section, duplicate-section, misleading-title, script, and A4 width safety checks remain enforced; `realIssuanceEnabled: false` remains closed for all document types). Created via `POST /api/v2/admin/templates/:id/publish`, which runs a **synthetic PDF preflight**. Locked **immutable** thereafter (`PATCH` returns `409 TEMPLATE_IMMUTABLE`).
 - **Duplicate:** `POST /api/v2/admin/templates/:id/duplicate` clones any version into a new `draft` with the next unique `versionNumber` (using a bounded retry loop backed by the unique `{ templateKey, versionNumber }` index — never `count() + 1`).
 - **Retired (`retired`):** Blocks **new** business assignments (`409 TEMPLATE_RETIRED`). Existing businesses already assigned to that version **continue resolving it** until reassigned. Historical issued documents referencing it resolve directly via `resolveCapturedTemplateVersion(templateVersionId)`.
 

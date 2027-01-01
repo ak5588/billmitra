@@ -1,15 +1,16 @@
 import React from 'react';
-import { BrowserRouter } from 'react-router-dom';
+import { RouterProvider } from 'react-router-dom';
 import { ThemeProvider } from './app/providers/ThemeProvider';
 import { AuthProvider } from './app/providers/AuthProvider';
-import { AppRouter } from './app/router/AppRouter';
+import { UnsavedChangesProvider } from './app/providers/UnsavedChangesProvider';
+import { appRouter } from './app/router/AppRouter';
 
 const App: React.FC = () => (
   <ThemeProvider>
     <AuthProvider>
-      <BrowserRouter>
-        <AppRouter />
-      </BrowserRouter>
+      <UnsavedChangesProvider>
+        <RouterProvider router={appRouter} />
+      </UnsavedChangesProvider>
     </AuthProvider>
   </ThemeProvider>
 );
